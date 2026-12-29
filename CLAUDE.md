@@ -199,6 +199,7 @@ Run these from the project folder with Node. Each opens the real game in a hidde
 | `node tools/bot.mjs run 6 4` | Balance: a bot plays 4 whole runs as hero 6 and prints the average kills. Add `"{from:4}"` for other routes. Use 16 runs or more, split over parallel commands. `dps` instead of `run` measures 40 s of phase 8 with everything at IV. |
 | `node tools/merge-check.mjs` | After a merge, lists anything either side added that got lost |
 | `node tools/party.mjs` | Two players in split screen, the second a ninja. Edit the casts for another character. |
+| `References/Duel/bench.html` | Bot duels, every art against a rival, every summon destroyed, and the match flow. See Duel. |
 | `node tools/keys.mjs`, `menus.mjs`, `phone.mjs`, `sounds.mjs` | Real key presses, menus with saving, phone layouts, and whether sounds render. Written for the ninja, so change the hero number and names for others. |
 
 `tools/lab.mjs` is what they share. Its `W()` runs code inside the battle, `TT()` in the lobby page, `F(seconds)` moves time and `shot()` takes a picture.
@@ -460,7 +461,7 @@ Charms are always on, and any character can carry them. `CHARMS` holds nine, wit
 
 ## Phases and foes
 
-- Survival is the only mode, on every map, and has no clock. `PHASES` lists ten phases. Defeating `kills` foes fills one, players regain 30 health (`breathe()`), and the next roster starts rising at once among the old one. Phases 5 and 10 then call a boss with its own minions. Beating the Tollkeeper brings the dawn. `advancePhase()` runs all of this from `S.phase`, `S.mark`, `S.called`, `S.lull` and `S.blend`.
+- Survival is the main mode, on every map, and has no clock. Duel is the other one, described under Duel. `PHASES` lists ten phases. Defeating `kills` foes fills one, players regain 30 health (`breathe()`), and the next roster starts rising at once among the old one. Phases 5 and 10 then call a boss with its own minions. Beating the Tollkeeper brings the dawn. `advancePhase()` runs all of this from `S.phase`, `S.mark`, `S.called`, `S.lull` and `S.blend`.
 - **Phases run into each other, never cut off.** For `OVERLAP` (6 s) a shrinking share of spawns still comes from the old roster, then nothing old rises again. Leftovers fight on until killed, also through a boss. Only dawn clears the field (`withdraw()`). Leftovers keep their own phase's health, damage and speed (`homeOf()`), and killing them does not fill the new phase (`tally()`).
 - **A foe belongs to one phase only.** Each phase has at least three kinds and at least one shooter. The self-test checks that no kind repeats.
 - In a party, everyone's pause screen has a Go to phase row (`showSkip()`), as the player asked. It clears the field through `gotoPhase()` and takes everyone along. A guest's pick goes to the leader as a `phase` message. Levels stay as they are. Solo runs do not see it.
@@ -514,6 +515,22 @@ The player asked for boss fights that are far more cinematic, move naturally and
 - The right keeps its settings under the same names plus `.right`, plays no music, and has no saves, friends or map choice.
 - **Two monitors** is the other switch in Settings, and only one of the two can be on. `?left` is then the page itself and `?right` a window it opened (`framed` is false, `mate` is that window), linked by the same code. With the browser's window permission it opens on the other monitor, else the player drags it. A click there only fills the screen, since real mouse and key events are stopped on the right side. Closing or switching off either window ends the mode for both. Player 1's window needs a click to get the keyboard back, because Chrome ignores a request for focus.
 - It must work from `file://`, where the frames cannot read each other. Test at 1920 and 1280 wide, since each side gets half.
+
+## Duel
+
+The player asked for a 1v1 mode with every art at rank IV, no charms and no upgrade cards. Abilities have no special counters, but whatever a player summons can be hit and destroyed by the rival.
+
+- To Battle has a Survival and Duel switch (`#rules`, `paintRules()`). Duel needs exactly two players, online or on split screen. First to 3 rounds. A round lasts 90 s at most, and the ring (`duelRim()`) closes from 35 to 10 m after the first 60.
+- `dueling` is set before `buildWorld()`. Inside, `duel` holds the match and is null in Survival, so every duel rule hangs on it. `DUEL` holds the numbers and `STANDIN` what each summon can take. Never change a Survival number for a duel.
+- Arts need no duel code of their own. They aim at `E` and hurt through `hit()`, so in a duel `stepDuel()` fills `E` with stand-ins: the rival is id 1, then each summon. `muster()` lists one side, on both screens with the same ids. `hit()` hands the blow to `strike()`, which sends it. `suffer()` applies it on the owner's screen, and `wreck()` destroys a summon on both.
+- `duel.home` is this player's own side. `asMate()` puts it in `E`, so the rival's arts, played out here, aim at the right things.
+- **A new summon needs** a `STANDIN` entry, a line in `muster()` and one in `wreck()`. A new projectile should ask `parried()`, which is how walls, Iron Orbit, Still Hour and Hollow Moon stop shots. A new hold belongs in `held()`, and `seized()` then applies it to the player for 1 s at most.
+- `bleed()` limits damage to a store of 28 that refills by 16 a second, so nobody falls from full health in under about 4 s. Arts fed by kills are fed by damage in `feed()`.
+- The leader runs the clock, rounds and score in `judge()`. Each player owns their own health. Pausing stops both, for 30 s per player in a match.
+- `References/Duel/bench.html` is the test page. Serve the folder, open it, then call `bench.arts(hero)`, `bench.summons()`, `bench.flow()` or `bench.table(part, parts, rounds, out)` for bot fights. It is far faster than real time. Check that both heroes really are the ones you asked for. The built-in self-test runs in the lobby world, where `duel` is null.
+- It must work online, in split screen and on two monitors. In the last two only drawing stops while the rival pauses, so `beatDuel()` puts up the notice itself.
+- Balance lives in `DUEL.power`, one number for each hero. Over 124 bot rounds everyone won 40 to 59%, and a round took about 34 s. In 548 rounds with nearly the same numbers single pairings were far more lopsided: Vampire beats Robot and Builder loses to Ninja nearly always. Bots never dodge or go for summons, so trust real matches more. Small changes to `power` swing the results a lot.
+- `References/Backups/index-before-duel.html` is the game from before this mode.
 
 ## Settings and keys
 

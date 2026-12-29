@@ -93,7 +93,7 @@ dt{color:var(--gold)}dd{margin:0}
 #bossFill{background:linear-gradient(#ff8a72,#d32a3f 50%,#8e1530)}#dawn.boss #phaseName{color:#ffb09c}
 @media(max-width:720px){#phaseMeter{gap:1px;width:28vw;margin-top:5px}#phaseMeter i{height:8px}#phaseMeter i.now{height:12px}#phaseMeter b{width:7px;height:7px;margin:0 1px;border-width:1px;box-shadow:none}#bossBar{height:10px;width:28vw}}
 @media(max-height:500px){#phaseMeter,#bossBar{width:30vw;margin-top:5px}#bossBar{height:10px}}
-#duelBar{position:absolute;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:grid;grid-template-columns:1fr auto 1fr;gap:18px;align-items:start;width:min(56vw,860px);font:var(--small);color:var(--cream);text-shadow:0 1px 3px #000}
+#duelBar{position:absolute;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:18px;align-items:start;width:min(56vw,860px);font:var(--small);color:var(--cream);text-shadow:0 1px 3px #000}
 #duelBar[hidden]{display:none}
 #duelBar b{display:block;font:clamp(13px,1.2vw,19px) Georgia;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #duelBar .bar{height:17px;margin-top:4px}#duelBar .bar i{background:linear-gradient(#8ff0cf,#2f9c7c);transform-origin:right;transition:transform .12s}
@@ -3605,9 +3605,9 @@ function launch(slot,record){
 function buildWorld(worldSeed,realm='highlands',rolling=true,tiered=rolling && worldSeed!==7){
 const events=new AbortController();
 // A duel's numbers and state. What they do is under Duel, near the end of the world.
-const DUEL={wins:3,time:90,count:3.2,rest:3.4,same:.2,ring:35,small:10,shrink:60,burn:8,apart:15,spare:30,
-  most:26,pool:28,flow:16,grip:1,free:3,sip:.3,swarm:4,spiders:80,jaws:14,rebuild:9,
-  power:[.1,.1,.1,.1,.1,.1,.1]};
+const DUEL={wins:3,time:90,count:3,rest:3.4,same:.2,ring:35,small:10,shrink:60,burn:8,apart:15,spare:30,
+  most:26,pool:28,flow:16,grip:1,free:3,sip:.3,swarm:4,spiders:80,jaws:14,rebuild:9,guard:.7,plate:.5,
+  power:[.0273,.051,.061,.0508,.0545,.0202,.0305]};
 const duel=dueling&&worldSeed!==7?{phase:'wait',n:0,t:0,score:[0,0],spot:null,last:-1,fell:0,spare:DUEL.spare,lost:0,seen:0,dealt:0,pool:DUEL.pool,held:0,loose:0,caught:false,shoveAt:0,liftAt:0,fury:0,ringAt:0,ouch:0,again:false,theirAgain:false,veiled:false,beatAt:0,
   out:new Map(),crush:[],hull:new Map(),mine:new Map(),theirs:new Map(),home:[],grip:{kind:'rivalDuel',id:1,hp:100,rise:1,size:1,kx:0,kz:0,vy:0,loft:-1}}:null;
 const rivalId=()=>leader||members[0],me=()=>leader?1:0;
@@ -10073,7 +10073,7 @@ function forgeCast(k){
   if(!rank)return;
   if(k==='armor'){
     if(!w.armor&&S.t>=w.nextArmor){
-      w.armor={id,rank,hp:FORGEPLATE[rank].hp*toughness(BUILDER)};
+      w.armor={id,rank,hp:FORGEPLATE[rank].hp*toughness(BUILDER)*(duel?DUEL.plate:1)};
       chime('forgeBuild');
     }
     return;
@@ -18233,7 +18233,7 @@ function suffer([id,n,fx,fz,push,up]){
 }
 function bleed(n,fx,fz,push,up){
   const d=duel;if(untouchable())return;
-  if(S.builder)n*=max(.5,forgeGuard(S.works));
+  if(S.builder)n*=max(DUEL.guard,forgeGuard(S.works));
   if(charging())n/=2;
   // Nobody falls in a blink: only so much damage gets through at once.
   n=min(n*toughness(heroOf(S)),d.pool);d.pool-=n;lose(n);
@@ -18243,7 +18243,7 @@ function bleed(n,fx,fz,push,up){
 }
 function lose(n){
   const d=duel;if(n<=0||S.down)return;
-  d.lost+=n;if(S.builder)n=absorbPlate(S.works,n);
+  d.lost+=n;d.taken=(d.taken||0)+n/toughness(heroOf(S));if(S.builder)n=absorbPlate(S.works,n);
   S.hp=max(0,S.hp-n);S.hurt=max(S.hurt,min(1,.25+n/10));
   if(S.t>=d.ouch){d.ouch=S.t+.3;chime('hurt');}
   if(!S.hp)collapse();
@@ -18327,13 +18327,14 @@ function setRound(){
   Object.assign(P,{x,z,y:surface(x,z).h});yaw=Math.atan2(x-d.spot.x,z-d.spot.z);pitch=.25;heading=yaw+PI;camAt.set(x,P.y+1.7,z);
   Object.assign(d,{phase:'count',t:0,fell:0,lost:0,seen:0,pool:DUEL.pool,held:0,loose:0,caught:false,shoveAt:0,liftAt:0,fury:0,points:0,ringAt:0,ouch:0,again:false,veiled:false,crush:[]});
   for(const m of [d.out,d.hull,d.mine,d.theirs])m.clear();
-  const v=vital(rivalId());v.hp=100;v.down=false;
+  const v=vital(rivalId()),foe=positions.get(rivalId()),fx=2*d.spot.x-x,fz=2*d.spot.z-z;v.hp=100;v.down=false;
+  if(foe)Object.assign(foe,{x:fx,z:fz,y:surface(fx,fz).h,vx:0,vy:0,vz:0,arts:undefined,double:undefined}); // until their first word from this round
   proclaim(d.score[0]+d.score[1]?d.score[me()]+' : '+d.score[1-me()]:'First to '+DUEL.wins,'Round '+d.n);chime('toll');
   if(over){$('go').disabled=false;$('go').onclick=resume;$('back').textContent='Leave duel';$('choices').replaceChildren();$('menu').dataset.mode='battle';resume();}
 }
 function enterPhase(phase){
   const d=duel;d.phase=phase;d.t=0;
-  if(phase==='fight'){proclaim('','Fight');chime('boss');}
+  if(phase==='fight'){proclaim('','Fight');$('herald').classList.add('boss');chime('boss');}
   if(phase==='rest'){
     const won=d.last===me(),draw=d.last<0;
     if((draw||!won)&&!S.down)collapse();
@@ -18373,6 +18374,7 @@ function beatDuel(dt){
   d.beatAt=performance.now();
   if(r?.paused&&d.phase!=='over')d.spare=max(0,d.spare-dt);
   hostPaused=!!r?.paused&&d.spare>0&&d.phase!=='over';
+  if(hostPaused){drawDuelBar();$('notice').textContent='Your rival paused the duel';} // the rest of the screen stands still
   if(resting&&r&&r.spare<=0&&d.n)resume();
   if(!hostPaused&&!(resting&&(r?.spare??1)>0)){d.t+=dt;if(!leader)judge(dt);}
   syncParty();
@@ -18405,8 +18407,10 @@ function hearDuel(c,m){
     // Numbers show what really got through, on whatever was hit.
     const got=r.lost-d.seen,to=d.theirs.get(1);d.seen=max(d.seen,r.lost);
     if(got>.05){d.dealt+=got/toughness(heroOf(p));if(to&&nums.length<60)nums.push({x:to.x,y:to.y+2.1,z:to.z,n:max(1,hpShown(got,heroOf(p))),t:.7});}
-  }else{p.arts=undefined;p.double=undefined;} // still from the round before
-  positions.set(c,{...p,id:c});
+  }
+  const was=positions.get(c);
+  if(was&&r.n!==d.n)was.duel=r; // still from the round before, so only what the match needs
+  else positions.set(c,{...p,id:c});
   if(document.hidden&&performance.now()-d.beatAt>60)beatDuel(min(.5,(performance.now()-d.beatAt)/1000)); // nothing draws in a hidden tab
 }
 // ---------- What a duel looks like: the curtain around the ring, the bars at the top and marks over whatever can be hit ----------
@@ -18474,7 +18478,7 @@ for(const m of [...wires.all,seal,shaft,orbs[0],mark,shells,phantoms[0].model,ar
 const drawScene=scenery.render||(()=>gl.render(scene,cam));
 gl.setAnimationLoop(() => { const now = performance.now(), dt = min(.05, (now-last)/1000); last = now; moon.castShadow=prefs.quality>0; if (dt > 0) update(dt); if(screen==='battle')conduct(); drawScene(); });
 $('go').disabled = false;
-window.game = { forgeCast,BUILDARTS, MOVES, beginMove, beginScene, get rigs(){return rigs;}, get quakes(){return quakes;}, clearField, gotoPhase, music, CHARMS, charm, charmPool, relicPool, rollRelic, hurt, hit, prick, choose, checkpoint, start, get S() { return S; }, KIND, PHASES, addEnemy, basicAttack, toggleSpin, castOath, castRain, soulStep, castRequiem, REQUIEM, castMoon, castHour, castSky, raiseGiant, castGale, castSwarm, castThorns, castWhorl, castBrood, castHunt, castDoom, castVolley, castSever, castSmoke, castDrake, inUmbra:{FANGS,STORM,SEVER,SMOKE,DRAKE,NINJAARTS}, umbra:()=>umbra, inSteel:{WHORL,BROOD,HUNT,DOOM,ROBOTARTS}, discus:()=>discus, crimson:()=>crimson, inBlood:{VEIN,GALE,THORN,FLOCK,BLOODARTS}, knell, equip, get fallen(){return fallen;}, get bolts(){return bolts;}, get patches(){return patches;}, get E() { return E; }, get gems() { return gems; }, get mates() { return mates; }, get positions() { return positions; }, stepRun, take, offer, step, resetRun, landY0:landY, surface, flowD, frame(dt) { update(dt); drawScene(); }, update, get duel(){return duel;}, DUEL, set hero(who){equipped=who;}, STANDIN, wreck, strike, suffer, seized, muster, onRival, realm, land, scenery, cam, scene, boxes, get P() { return P; }, look(y, p) { yaw = y; pitch = p; }, keys, selfTest, gl, landY }; // console debugging
+window.game = { forgeCast,BUILDARTS, MOVES, beginMove, beginScene, get rigs(){return rigs;}, get quakes(){return quakes;}, clearField, gotoPhase, music, CHARMS, charm, charmPool, relicPool, rollRelic, hurt, hit, prick, choose, checkpoint, start, get S() { return S; }, KIND, PHASES, addEnemy, basicAttack, toggleSpin, castOath, castRain, soulStep, castRequiem, REQUIEM, castMoon, castHour, castSky, raiseGiant, castGale, castSwarm, castThorns, castWhorl, castBrood, castHunt, castDoom, castVolley, castSever, castSmoke, castDrake, inUmbra:{FANGS,STORM,SEVER,SMOKE,DRAKE,NINJAARTS}, umbra:()=>umbra, inSteel:{WHORL,BROOD,HUNT,DOOM,ROBOTARTS}, discus:()=>discus, crimson:()=>crimson, inBlood:{VEIN,GALE,THORN,FLOCK,BLOODARTS}, knell, equip, get fallen(){return fallen;}, get bolts(){return bolts;}, get patches(){return patches;}, get E() { return E; }, get gems() { return gems; }, get mates() { return mates; }, get positions() { return positions; }, stepRun, take, offer, step, resetRun, landY0:landY, surface, flowD, frame(dt) { update(dt); drawScene(); }, update, get duel(){return duel;}, DUEL, set hero(who){equipped=who;}, get yaw(){return yaw;}, STANDIN, wreck, strike, suffer, seized, muster, onRival, realm, land, scenery, cam, scene, boxes, get P() { return P; }, look(y, p) { yaw = y; pitch = p; }, keys, selfTest, gl, landY }; // console debugging
 let lastSave=0;
 function checkpoint(){
   if(active<0||cheat.used)return;

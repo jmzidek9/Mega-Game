@@ -17,6 +17,8 @@ window.bench=(()=>{
   const w=near[h],sp=g.duel.spot,out=Math.hypot(P.x-sp.x,P.z-sp.z);
   if(d>w+1)g.keys.add('KeyW');else if(d<w-2)g.keys.add('KeyS');
   g.keys.add(b.s>0?'KeyD':'KeyA');
+  const T=g.duel.t,rim=35-25*Math.min(1,Math.max(0,(T-60)/30));
+  if(out>rim-5){g.keys.clear();const x=sp.x-P.x,z=sp.z-P.z,s=Math.sin(g.yaw),c=Math.cos(g.yaw),f=-x*s-z*c,r=x*c-z*s;if(Math.abs(f)>out*.35)g.keys.add(f>0?'KeyW':'KeyS');if(Math.abs(r)>out*.35)g.keys.add(r>0?'KeyD':'KeyA');} // back inside the ring, still facing the rival
   if(b.j){g.P.buffer=.13;b.j=false;}
   // summons close by draw some blows, as they would from a person
   g.basicAttack();b.c=(b.c||0)-dt;if(b.c<0){b.c=.35;cast(g,d);}
@@ -88,7 +90,7 @@ window.bench=(()=>{
   const until=Date.now()+ms,pairs=[];for(let i=0;i<7;i++)for(let j=i+1;j<7;j++)pairs.push([i,j]);
   for(let k=0;k<each&&Date.now()<until;k++)for(let q=part;q<pairs.length;q+=parts){if(Date.now()>until)break;const [a,b]=k%2?pairs[q]:[...pairs[q]].reverse(),r=await round(a,b);out.push([a,b,r.last,r.t,...r.hp]);}
  }
- const setPower=p=>F.forEach(f=>f.game.DUEL.power.splice(0,7,...p));
+ const setPower=p=>p&&F.forEach(f=>f.game.DUEL.power.splice(0,7,...p));
  // Pausing, draws, time running out, winning, a rematch and a player who leaves.
  async function flow(){
   const out={},dt=1/30,[L,R]=F.map(f=>f.game),q=(i,id)=>F[i].document.getElementById(id),run=async(t,stop)=>{for(let k=0;k<t/dt&&!stop?.();k++)await tick(dt);};
@@ -97,8 +99,8 @@ window.bench=(()=>{
   out.pause={menu:!q(1,'menu').hidden,stopped:+(L.duel.t-t0).toFixed(2)<.3,left:+L.duel.spare.toFixed(1),says:q(1,'msg').textContent};
   await run(40,()=>q(1,'menu').hidden);out.pauseEnds={goesOn:q(1,'menu').hidden,spare:+L.duel.spare.toFixed(1)};
   await begin(0,1);L.suffer([1,500,0,1,0,0]);out.cap=+(100-L.S.hp).toFixed(1);
-  L.S.hp=R.S.hp=.1;L.suffer([1,50,0,1,0,0]);R.suffer([1,50,0,1,0,0]);await run(.6);out.draw=[L.duel.phase,L.duel.last,L.duel.score.join(),R.duel.score.join()];
-  await begin(0,1);R.S.hp=40;L.duel.t=89.9;await run(.6);out.time=[L.duel.phase,L.duel.last,L.duel.score.join(),!!R.S.down];
+  L.duel.pool=28;L.S.hp=R.S.hp=.1;L.suffer([1,50,0,1,0,0]);R.suffer([1,50,0,1,0,0]);await run(.6);out.draw=[L.duel.phase,L.duel.last,L.duel.score.join(),R.duel.score.join()];
+  await begin(0,1);R.S.hp=40;await run(.4);L.duel.t=89.9;await run(.6);out.time=[L.duel.phase,L.duel.last,L.duel.score.join(),!!R.S.down];
   await run(8,()=>L.duel.phase==='fight'&&R.duel.phase==='fight');L.duel.score=[2,0];R.S.hp=.1;R.suffer([1,50,0,1,0,0]);await run(6,()=>L.duel.phase==='over'&&R.duel.phase==='over');
   out.over=[0,1].map(i=>[q(i,'title').textContent,q(i,'msg').textContent,q(i,'go').textContent,!q(i,'menu').hidden]);const n=L.duel.n;
   q(0,'go').click();await run(1);out.oneAsks=[L.duel.phase,q(0,'go').textContent];q(1,'go').click();await run(6,()=>R.duel.phase==='fight');
