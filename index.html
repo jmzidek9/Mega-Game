@@ -3604,6 +3604,7 @@ function launch(slot,record){
   $('choices').replaceChildren();$('help').hidden=false;
   world.start(record);
 }
+let drakeModel=null; // the Jade Dragon's geometry, sculpted once and kept from world to world
 function buildWorld(worldSeed,realm='highlands',rolling=true,tiered=rolling && worldSeed!==7){
 const events=new AbortController();
 // A duel's numbers and state. What they do is under Duel, near the end of the world.
@@ -5425,6 +5426,65 @@ chart(g){ // drawn from the same tiles that are walked: dark water, pale quays, 
 }
 
 // ---------- The Bone Wastes: dunes, canyons and mesas around the skull of a titan, under a blazing sun ----------
+// ---------- Sculpting tools, for the Bone Wastes and the Jade Dragon ----------
+const len3=(x,y,z)=>Math.sqrt(x*x+y*y+z*z);
+const smin=(a,b,k)=>{const h=max(k-abs(a-b),0)/k;return min(a,b)-h*h*k*.25;}, smax=(a,b,k)=>-smin(-a,-b,k);
+const ell=(x,y,z,a,b,c,u,v,w)=>{x-=a;y-=b;z-=c;const p=len3(x/u,y/v,z/w),q=len3(x/u/u,y/v/v,z/w/w);return q?p*(p-1)/q:-min(u,v,w);};
+const cap=(x,y,z,a,b,c,d,e,f,r,s=r)=>{const X=d-a,Y=e-b,Z=f-c,t=clamp(((x-a)*X+(y-b)*Y+(z-c)*Z)/(X*X+Y*Y+Z*Z),0,1);return len3(x-a-X*t,y-b-Y*t,z-c-Z*t)-(r+(s-r)*t);};
+const lump=(x,y,z)=>sin(x+1.7*sin(z*.7))*sin(y*1.1+1.3*sin(x*.6))*sin(z*.9+1.1*sin(y*.8));
+function shapeOf(pos,norm,mix,index){
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(index);
+  if(norm)g.setAttribute('normal',new T.Float32BufferAttribute(norm,3));else g.computeVertexNormals();
+  g.setAttribute('mixw',new T.Float32BufferAttribute(mix,4));return g;
+}
+// Surface nets: turn a distance function into a smooth mesh, with cavities shaded from the same function.
+function sculpt(f,lo,hi,s,stain=()=>0){
+  const n=[0,1,2].map(i=>ceil((hi[i]-lo[i])/s)+1),[a,b,c]=n,v=new Float32Array(a*b*c),cell=new Int32Array(a*b*c).fill(-1),pos=[],norm=[],mix=[],index=[],step=[1,a,a*b];
+  for(let k=0,q=0;k<c;k++)for(let j=0;j<b;j++)for(let i=0;i<a;i++)v[q++]=f(lo[0]+i*s,lo[1]+j*s,lo[2]+k*s);
+  for(let k=0;k<c-1;k++)for(let j=0;j<b-1;j++)for(let i=0;i<a-1;i++){
+    const q=i+a*(j+b*k);let x=0,y=0,z=0,m=0,inside=0;
+    for(let e=0;e<8;e++)if(v[q+(e&1)+(e>>1&1)*a+(e>>2)*a*b]<0)inside++;
+    if(!inside||inside===8)continue;
+    for(let d=0;d<3;d++)for(let e=0;e<4;e++){
+      const u=(d+1)%3,w=(d+2)%3,o=[0,0,0];o[u]=e&1;o[w]=e>>1;const p=q+o[0]+o[1]*a+o[2]*a*b,A=v[p],B=v[p+step[d]];
+      if((A<0)===(B<0))continue;o[d]=A/(A-B);x+=o[0];y+=o[1];z+=o[2];m++;
+    }
+    x=lo[0]+(i+x/m)*s;y=lo[1]+(j+y/m)*s;z=lo[2]+(k+z/m)*s;
+    const h=s*.4,X=f(x+h,y,z)-f(x-h,y,z),Y=f(x,y+h,z)-f(x,y-h,z),Z=f(x,y,z+h)-f(x,y,z-h),l=len3(X,Y,Z)||1,nx=X/l,ny=Y/l,nz=Z/l;
+    cell[q]=pos.length/3;pos.push(x,y,z);norm.push(nx,ny,nz);
+    const shade=.5*clamp(f(x+nx*1.6,y+ny*1.6,z+nz*1.6)/1.6,0,1)+.5*clamp(f(x+nx*5,y+ny*5,z+nz*5)/5,0,1);
+    mix.push(shade,stain(x,y,z),0,0);
+  }
+  for(let k=1;k<c-1;k++)for(let j=1;j<b-1;j++)for(let i=1;i<a-1;i++){
+    const q=i+a*(j+b*k);
+    for(let d=0;d<3;d++){
+      const A=v[q]<0,B=v[q+step[d]]<0;if(A===B)continue;
+      const u=step[(d+1)%3],w=step[(d+2)%3],p=[cell[q],cell[q-u],cell[q-u-w],cell[q-w]];
+      if(A)index.push(p[0],p[1],p[2],p[0],p[2],p[3]);else index.push(p[0],p[2],p[1],p[0],p[3],p[2]);
+    }
+  }
+  return shapeOf(pos,norm,mix,index);
+}
+// A tapering tube along points [x,y,z,radius], pressed flat by squash.
+function tube(points,sides=8,squash=1,stain=()=>0,rough=0){
+  const pos=[],mix=[],index=[],t=V3(),u=V3(),w=V3(),rows=[];
+  for(let i=0;i<points.length-1;i++)for(let k=0;k<(i===points.length-2?5:4);k++){ // round the corners
+    const q=k/4,a=points[max(0,i-1)],b=points[i],c=points[i+1],d=points[min(points.length-1,i+2)];
+    rows.push(b.map((v,n)=>v+.5*q*(c[n]-a[n]+q*(2*a[n]-5*v+4*c[n]-d[n]+q*(3*(v-c[n])+d[n]-a[n])))));
+  }
+  rows.forEach((p,i)=>{
+    const a=rows[max(0,i-1)],b=rows[min(rows.length-1,i+1)];t.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize();
+    u.set(0,0,1).addScaledVector(t,-t.z).normalize();w.crossVectors(t,u);
+    for(let k=0;k<sides;k++){const g=k/sides*2*PI,r=max(.01,p[3])*(1+rough*sin(i*1.9+k*2.3)),x=p[0]+(u.x*cos(g)*squash+w.x*sin(g))*r,y=p[1]+(u.y*cos(g)*squash+w.y*sin(g))*r,z=p[2]+(u.z*cos(g)*squash+w.z*sin(g))*r;
+      pos.push(x,y,z);mix.push(1,stain(x,y,z),0,0);if(i)index.push((i-1)*sides+k,(i-1)*sides+(k+1)%sides,i*sides+k,i*sides+k,(i-1)*sides+(k+1)%sides,i*sides+(k+1)%sides);}
+  });
+  return shapeOf(pos,null,mix,index);
+}
+function join(...parts){
+  const pos=[],norm=[],mix=[],index=[];
+  for(const g of parts){const o=pos.length/3;for(const v of g.attributes.position.array)pos.push(v);for(const v of g.attributes.normal.array)norm.push(v);for(const v of g.attributes.mixw.array)mix.push(v);for(const v of g.index.array)index.push(v+o);g.dispose();}
+  return shapeOf(pos,norm,mix,index);
+}
 function wastesRealm(){
 const L = new Int16Array(N*N); // height of each coarse cell
 // Generator. A height field sampled every 1.33 m. Landmarks sit on a rough ring around the skull, and the whole layout is turned,
@@ -5705,65 +5765,6 @@ function earth(kind,options={}){
 }
 const terra={land:earth('land'),rock:earth('rock',{flatShading:true}),bone:earth('bone'),bronze:earth('bronze')};
 
-// ---------- Sculpting tools ----------
-const len3=(x,y,z)=>Math.sqrt(x*x+y*y+z*z);
-const smin=(a,b,k)=>{const h=max(k-abs(a-b),0)/k;return min(a,b)-h*h*k*.25;}, smax=(a,b,k)=>-smin(-a,-b,k);
-const ell=(x,y,z,a,b,c,u,v,w)=>{x-=a;y-=b;z-=c;const p=len3(x/u,y/v,z/w),q=len3(x/u/u,y/v/v,z/w/w);return q?p*(p-1)/q:-min(u,v,w);};
-const cap=(x,y,z,a,b,c,d,e,f,r,s=r)=>{const X=d-a,Y=e-b,Z=f-c,t=clamp(((x-a)*X+(y-b)*Y+(z-c)*Z)/(X*X+Y*Y+Z*Z),0,1);return len3(x-a-X*t,y-b-Y*t,z-c-Z*t)-(r+(s-r)*t);};
-const lump=(x,y,z)=>sin(x+1.7*sin(z*.7))*sin(y*1.1+1.3*sin(x*.6))*sin(z*.9+1.1*sin(y*.8));
-function shapeOf(pos,norm,mix,index){
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(index);
-  if(norm)g.setAttribute('normal',new T.Float32BufferAttribute(norm,3));else g.computeVertexNormals();
-  g.setAttribute('mixw',new T.Float32BufferAttribute(mix,4));return g;
-}
-// Surface nets: turn a distance function into a smooth mesh, with cavities shaded from the same function.
-function sculpt(f,lo,hi,s,stain=()=>0){
-  const n=[0,1,2].map(i=>ceil((hi[i]-lo[i])/s)+1),[a,b,c]=n,v=new Float32Array(a*b*c),cell=new Int32Array(a*b*c).fill(-1),pos=[],norm=[],mix=[],index=[],step=[1,a,a*b];
-  for(let k=0,q=0;k<c;k++)for(let j=0;j<b;j++)for(let i=0;i<a;i++)v[q++]=f(lo[0]+i*s,lo[1]+j*s,lo[2]+k*s);
-  for(let k=0;k<c-1;k++)for(let j=0;j<b-1;j++)for(let i=0;i<a-1;i++){
-    const q=i+a*(j+b*k);let x=0,y=0,z=0,m=0,inside=0;
-    for(let e=0;e<8;e++)if(v[q+(e&1)+(e>>1&1)*a+(e>>2)*a*b]<0)inside++;
-    if(!inside||inside===8)continue;
-    for(let d=0;d<3;d++)for(let e=0;e<4;e++){
-      const u=(d+1)%3,w=(d+2)%3,o=[0,0,0];o[u]=e&1;o[w]=e>>1;const p=q+o[0]+o[1]*a+o[2]*a*b,A=v[p],B=v[p+step[d]];
-      if((A<0)===(B<0))continue;o[d]=A/(A-B);x+=o[0];y+=o[1];z+=o[2];m++;
-    }
-    x=lo[0]+(i+x/m)*s;y=lo[1]+(j+y/m)*s;z=lo[2]+(k+z/m)*s;
-    const h=s*.4,X=f(x+h,y,z)-f(x-h,y,z),Y=f(x,y+h,z)-f(x,y-h,z),Z=f(x,y,z+h)-f(x,y,z-h),l=len3(X,Y,Z)||1,nx=X/l,ny=Y/l,nz=Z/l;
-    cell[q]=pos.length/3;pos.push(x,y,z);norm.push(nx,ny,nz);
-    const shade=.5*clamp(f(x+nx*1.6,y+ny*1.6,z+nz*1.6)/1.6,0,1)+.5*clamp(f(x+nx*5,y+ny*5,z+nz*5)/5,0,1);
-    mix.push(shade,stain(x,y,z),0,0);
-  }
-  for(let k=1;k<c-1;k++)for(let j=1;j<b-1;j++)for(let i=1;i<a-1;i++){
-    const q=i+a*(j+b*k);
-    for(let d=0;d<3;d++){
-      const A=v[q]<0,B=v[q+step[d]]<0;if(A===B)continue;
-      const u=step[(d+1)%3],w=step[(d+2)%3],p=[cell[q],cell[q-u],cell[q-u-w],cell[q-w]];
-      if(A)index.push(p[0],p[1],p[2],p[0],p[2],p[3]);else index.push(p[0],p[2],p[1],p[0],p[3],p[2]);
-    }
-  }
-  return shapeOf(pos,norm,mix,index);
-}
-// A tapering tube along points [x,y,z,radius], pressed flat by squash.
-function tube(points,sides=8,squash=1,stain=()=>0,rough=0){
-  const pos=[],mix=[],index=[],t=V3(),u=V3(),w=V3(),rows=[];
-  for(let i=0;i<points.length-1;i++)for(let k=0;k<(i===points.length-2?5:4);k++){ // round the corners
-    const q=k/4,a=points[max(0,i-1)],b=points[i],c=points[i+1],d=points[min(points.length-1,i+2)];
-    rows.push(b.map((v,n)=>v+.5*q*(c[n]-a[n]+q*(2*a[n]-5*v+4*c[n]-d[n]+q*(3*(v-c[n])+d[n]-a[n])))));
-  }
-  rows.forEach((p,i)=>{
-    const a=rows[max(0,i-1)],b=rows[min(rows.length-1,i+1)];t.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize();
-    u.set(0,0,1).addScaledVector(t,-t.z).normalize();w.crossVectors(t,u);
-    for(let k=0;k<sides;k++){const g=k/sides*2*PI,r=max(.01,p[3])*(1+rough*sin(i*1.9+k*2.3)),x=p[0]+(u.x*cos(g)*squash+w.x*sin(g))*r,y=p[1]+(u.y*cos(g)*squash+w.y*sin(g))*r,z=p[2]+(u.z*cos(g)*squash+w.z*sin(g))*r;
-      pos.push(x,y,z);mix.push(1,stain(x,y,z),0,0);if(i)index.push((i-1)*sides+k,(i-1)*sides+(k+1)%sides,i*sides+k,i*sides+k,(i-1)*sides+(k+1)%sides,i*sides+(k+1)%sides);}
-  });
-  return shapeOf(pos,null,mix,index);
-}
-function join(...parts){
-  const pos=[],norm=[],mix=[],index=[];
-  for(const g of parts){const o=pos.length/3;for(const v of g.attributes.position.array)pos.push(v);for(const v of g.attributes.normal.array)norm.push(v);for(const v of g.attributes.mixw.array)mix.push(v);for(const v of g.index.array)index.push(v+o);g.dispose();}
-  return shapeOf(pos,norm,mix,index);
-}
 // One draw call for many copies. Each is {x,y,z,rot,k} and may lean by tx, tz.
 function strew(geo,material,list,shadow=true){
   if(!list.length)return;
@@ -6300,8 +6301,8 @@ function selfTest() {
       const x=P.x;P.x+=(x>0?-1:1)*(w.radius+2);const before=lost(E[0]);E[0].x=x+1;E[0].z=P.z;run(dt*2);if(!prey.includes(P))bad.push('hidden outside');want('fire as he leaves',lost(E[0])-before,w.fire);P.x=x;run(1);if(u().smoke)bad.push('smoke stays');
       ready('Smoke Bomb');E=[lot(1)];castSmoke();run(w.time+1.2);want('fire at the end',lost(E[0]),w.fire);if(u().smoke||!prey.includes(P))bad.push('smoke end');}
     // Jade Dragon: cuts a crowd, leaves by itself, and survives a save.
-    ready('Jade Dragon');{const w=DRAKE[n];E=Array.from({length:14},(_,i)=>lot(6+i%5*4,(i%4-1.5)*5));castDrake();run(.3);if(!kneeling())bad.push('no kneel');run(1);want('dragons',u().drake?.heads?.length,w.twin?2:1);drawUmbra(dt);if(!umbra.spines[0].body.visible)bad.push('dragon not drawn');
-      const kept=JSON.parse(JSON.stringify(u()));if(!kept.drake?.heads)bad.push('dragon not saved');run(w.time+7);if(E.filter(lost).length<(n>2?12:9))bad.push('dragon '+E.map(lost));if(u().drake)bad.push('dragon stays');castDrake();if(u().drake)bad.push('dragon cooldown');for(const q of E)if(![q.x,q.y,q.z].every(Number.isFinite))bad.push('NaN');}
+    ready('Jade Dragon');{const w=DRAKE[n];E=Array.from({length:14},(_,i)=>lot(6+i%5*4,(i%4-1.5)*5));castDrake();run(.3);if(!kneeling())bad.push('no kneel');if(umbra.marks.length!==1)bad.push('no seal');run(1);want('dragons',u().drake?.heads?.length,w.twin?2:1);drawUmbra(dt);if(!umbra.spines[0].body.visible)bad.push('dragon not drawn');
+      const kept=JSON.parse(JSON.stringify(u()));if(!kept.drake?.heads)bad.push('dragon not saved');run(w.time+7);if(E.filter(lost).length<(n>2?12:9))bad.push('dragon '+E.map(lost));if(u().drake||umbra.marks.length)bad.push('dragon stays');castDrake();if(u().drake)bad.push('dragon cooldown');for(const q of E)if(![q.x,q.y,q.z].every(Number.isFinite))bad.push('NaN');}
     return bad.length?'rank '+n+' at '+dt.toFixed(3)+': '+bad.join(', '):'';
   })).filter(Boolean);
   {resetRun();equip(NINJA);castVolley();castSever();castSmoke();castDrake();const q=S.umbra;if(q.volley||q.sever||q.smoke||q.drake)ninjaArts.push('cast while locked');if(eligibleArts().length!==5)ninjaArts.push('offered '+eligibleArts().length);}
@@ -8069,9 +8070,9 @@ const RUIN_NOISE='float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.
 const PAINT={blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor,transparent:true,depthWrite:false,toneMapped:false};
 const ruin=(()=>{
   // A maelstrom turns around a wound in the clouds. eye is where it opens, in front of him as he calls it.
-  const heaven=new T.Mesh(new T.SphereGeometry(1000,40,20),new T.ShaderMaterial({...PAINT,side:T.BackSide,uniforms:{seconds:ruinClock,fade:{value:0},flare:{value:0},eye:{value:V3(0,.4,-1)}},
+  const heaven=new T.Mesh(new T.SphereGeometry(1000,40,20),new T.ShaderMaterial({...PAINT,side:T.BackSide,uniforms:{seconds:ruinClock,fade:{value:0},flare:{value:0},jade:{value:0},eye:{value:V3(0,.4,-1)}},
     vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:`varying vec3 d;uniform vec3 eye;uniform float seconds,fade,flare;${RUIN_NOISE}
+    fragmentShader:`varying vec3 d;uniform vec3 eye;uniform float seconds,fade,flare,jade;${RUIN_NOISE}
       float fbm(vec2 p){return n2(p)*.5+n2(p*2.1+7.)*.27+n2(p*4.3+3.)*.15+n2(p*8.7)*.08;}
       void main(){
         vec3 v=normalize(d),e=normalize(eye),x=normalize(cross(e,vec3(0.,1.,0.))),y=cross(x,e);
@@ -8084,12 +8085,13 @@ const ruin=(()=>{
         float hole=exp(-r*r*190.),rim=exp(-abs(r-.10-.05*n)*34.);
         c+=vec3(1.,.2,.08)*(rim*.95+exp(-r*3.)*(.4+.5*flare)*smoothstep(.3,.75,n*.6+m*.55))+vec3(1.,.5,.3)*hole*(.6+.4*flare);
         c+=vec3(.75,.1,.03)*exp(-max(0.,v.y)*7.)*(.45+.4*flare);
+        if(jade>.5)c=vec3(c.b*.35+c.g*.2,c.r*.42+c.g*.3,c.r*.34+c.g*.3); // the dragons' storm is green
         gl_FragColor=vec4(c*fade,fade*.97);
       }`}));
   // Multiplies the finished picture, so every map, foe and wall takes the same light. The lasers are drawn after it and stay bright.
-  const cast=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({transparent:true,depthWrite:false,depthTest:false,toneMapped:false,blending:T.CustomBlending,blendSrc:T.ZeroFactor,blendDst:T.SrcColorFactor,uniforms:{fade:{value:0},flare:{value:0}},
+  const cast=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({transparent:true,depthWrite:false,depthTest:false,toneMapped:false,blending:T.CustomBlending,blendSrc:T.ZeroFactor,blendDst:T.SrcColorFactor,uniforms:{fade:{value:0},flare:{value:0},jade:{value:0}},
     vertexShader:'varying vec2 p;void main(){p=position.xy;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader:'varying vec2 p;uniform float fade,flare;void main(){vec3 c=mix(vec3(.80,.27,.25),vec3(1.,.52,.44),flare)*(1.-.34*smoothstep(.55,1.5,length(p)));gl_FragColor=vec4(mix(vec3(1.),c,fade),1.);}'}));
+    fragmentShader:'varying vec2 p;uniform float fade,flare,jade;void main(){vec3 c=mix(mix(vec3(.80,.27,.25),vec3(.50,.70,.68),jade),mix(vec3(1.,.52,.44),vec3(.86,1.12,1.02),jade),flare)*(1.-.34*smoothstep(.55,1.5,length(p)));gl_FragColor=vec4(mix(vec3(1.),c,fade),1.);}'}));
   const many=(geo,mat,n)=>{const m=new T.InstancedMesh(geo,mat,n);m.setColorAt(0,new T.Color());m.count=0;m.visible=false;return m;};
   // instanceColor holds age, a seed and strength.
   const crater=many(new T.CircleGeometry(1,28).rotateX(-PI/2),new T.ShaderMaterial({...PAINT,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3,
@@ -8130,7 +8132,9 @@ function drawWrath(dt){
   const f=ruin,s=S.steel,live=S.robot&&!S.down&&!S.over,k=live&&s.strike,q=live&&s.doom;
   ruinClock.value=calm?0:clock%1000;
   if(k){f.after=1.5;if(f.called!==k.id){f.called=k.id;f.heaven.material.uniforms.eye.value.set(-sin(yaw),.27,-cos(yaw));}}else f.after=max(0,f.after-dt);
-  const goal=k||live&&f.after>0?1:q?.22:0;
+  // The ninja's dragons bring a green storm. It is darkest as they rise and as the twins fall, and lighter while they hunt, so warnings stay clear.
+  const wyrm=S.ninja&&!S.down&&!S.over&&S.umbra.drake,jade=S.ninja?1:0;if(wyrm&&f.called!==wyrm.id){f.called=wyrm.id;f.heaven.material.uniforms.eye.value.set(-sin(yaw),.27,-cos(yaw));}
+  const goal=wyrm?wyrm.t<DRAKE_RISE+1.2||wyrm.fin?1:wyrm.t<DRAKE_RISE+DRAKE[wyrm.rank].time?.62:0:k||live&&f.after>0?1:q?.22:0;f.heaven.material.uniforms.jade.value=f.cast.material.uniforms.jade.value=jade;
   f.wrath+=(goal-f.wrath)*(1-Math.exp(-dt*(goal>f.wrath?7:1.9)));if(!goal&&f.wrath<.004)f.wrath=0;
   f.flare*=Math.exp(-7*dt);f.quake*=Math.exp(-3.6*dt);
   if(k&&k.t<.75)f.quake=max(f.quake,.34*smooth(k.t/.6)); // the ground trembles before the first laser
@@ -8141,9 +8145,9 @@ function drawWrath(dt){
   f.heaven.material.uniforms.fade.value=full;f.heaven.material.uniforms.flare.value=hit;
   f.cast.visible=w>0;f.cast.material.uniforms.fade.value=w*(calm?.6:1);f.cast.material.uniforms.flare.value=hit;
   if(w>0||f.tinted){
-    scene.fog.color.copy(f.fog.color).lerp(rayColor.setRGB(.22,.012,.016),full*.85);scene.fog.near=f.fog.near*(1-.6*full);scene.fog.far=f.fog.far*(1-.45*full);f.tinted=w>0;
+    scene.fog.color.copy(f.fog.color).lerp(jade?rayColor.setRGB(.008,.04,.045):rayColor.setRGB(.22,.012,.016),full*.85);scene.fog.near=f.fog.near*(1-.6*full);scene.fog.far=f.fog.far*(1-.45*full);f.tinted=w>0;
     gl.toneMappingExposure*=1-.12*full+.2*hit;
-    if(full>.1&&!calm)for(let i=0;i<3;i++)if(Math.random()<dt*40){const a=Math.random()*6.3,d=2+Math.random()*16,x=P.x+sin(a)*d,z=P.z+cos(a)*d;shed(x,landY(x,z)+Math.random()*6,z,emberHue,.12+Math.random()*.22,.9);}
+    if(full>.1&&!calm&&!jade)for(let i=0;i<3;i++)if(Math.random()<dt*40){const a=Math.random()*6.3,d=2+Math.random()*16,x=P.x+sin(a)*d,z=P.z+cos(a)*d;shed(x,landY(x,z)+Math.random()*6,z,emberHue,.12+Math.random()*.22,.9);}
   }
   for(const [mesh,list] of f.pools){
     const flat=mesh===f.all[2],stone=mesh===f.all[4];let n=0;
@@ -15708,9 +15712,9 @@ const DRAKE=[null,
   {name:'Hatchling',color:'#7fe8b8',size:.8,long:11,time:4,speed:21,damage:44,cd:34,desc:'A dragon of spirit fire bursts from the ground and tears through the horde.'},
   {name:'River dragon',color:'#5dffb8',size:1,long:15,time:5,speed:23,damage:56,cd:32,desc:'A longer dragon that hunts for longer.'},
   {name:'Storm dragon',color:'#4ff0e0',size:1.2,long:19,time:6,speed:26,damage:70,cd:30,desc:'A horned giant of a dragon, faster and heavier.'},
-  {name:'Twin heavens',color:'#9dff7a',size:1.25,long:21,time:7,speed:28,damage:80,cd:28,twin:true,crash:{radius:11,damage:240},desc:'Two dragons hunt apart, then twist together and crash down in an explosion.'}
+  {name:'Twin heavens',color:'#9dff7a',size:1.25,long:21,time:7,speed:28,damage:80,cd:28,twin:true,crash:{radius:11,damage:240},desc:'A black and a white dragon hunt apart, then twist together and crash down in an explosion.'}
 ];
-const DRAKE_RISE=.55,DRAKE_BEAT=.5,TWIST=1.35;
+const DRAKE_RISE=.55,DRAKE_BEAT=.5,TWIST=1.35,DRAKE_CLIMB=.75; // it climbs for DRAKE_CLIMB before it hunts
 const fangRank=()=>S.taken['Twin Fangs']||0,stormRank=()=>S.taken['Shuriken Storm']||0,severRank=()=>S.taken['Severing Wind']||0,smokeRank=()=>S.taken['Smoke Bomb']||0,drakeRank=()=>S.taken['Jade Dragon']||0;
 // Saved with the run. Plain data only, so it survives JSON.
 const freshUmbra=()=>({step:0,volley:null,nextVolley:0,sever:null,nextSever:0,again:0,smoke:null,nextSmoke:0,drake:null,nextDrake:0});
@@ -15959,22 +15963,22 @@ const spineOf=(k,h)=>{const s=umbra.spines[k];if(s.id!==h.id){s.id=h.id;s.pts=[]
 function advanceDrake(dt){
   const q=S.umbra.drake;if(!q)return;
   const w=DRAKE[q.rank],s=sin(q.aim),c=cos(q.aim);
-  if(!q.heard){q.heard=1;umbra.recent=new WeakMap();chime('dragoncall',1,heard(q));}
+  if(!q.heard){q.heard=1;umbra.recent=new WeakMap();chime('dragoncall',1,heard(q));omen(q.x+s*2.6,q.z+c*2.6,5.5,.85+.05*q.rank,false,w.color,-DRAKE_RISE);}
   for(let left=dt;left>1e-6;){
     const h=min(1/60,left);left-=h;q.t+=h;
     if(q.t<DRAKE_RISE)continue;
     if(!q.heads){
       q.heads=(w.twin?[-1,1]:[0]).map((side,k)=>{const aim=q.aim+side*.7,x=q.x+s*2.2+c*side,z=q.z+c*2.2-s*side;return {id:q.id+k*.001,x,y:landY(x,z)-1.5,z,aim,pitch:1.1,run:0,sunk:0,scan:0,goal:null,phase:k*2.4};});
-      const x=q.x+s*2.6,z=q.z+c*2.6,y=landY(x,z);chime('dragonroar',q.rank,heard({x,z}));starBurst(x,y+.6,z,5.5,w.color,46);puff(x,y+.4,z,calm?6:26,0x3c4a44);
+      const x=q.x+s*2.6,z=q.z+c*2.6,y=landY(x,z);chime('dragonroar',q.rank,heard({x,z}));puff(x,y+.4,z,calm?6:26,0x3c4a44);
       if(!puppet)explode(x,y+.5,z,5.5,keen(w.damage),18,9);
     }
-    const age=q.t-DRAKE_RISE,home=age>w.time;
-    if(home&&w.twin&&!q.fin){const a=thickest(q.heads[0],w.crash.radius,umbra.recent)||q.heads[0];q.fin={x:a.x,z:a.z,y:landY(a.x,a.z),t:0};chime('dragonroar',4,heard(q.fin));}
+    const age=q.t-DRAKE_RISE,home=age>w.time+DRAKE_CLIMB;
+    if(home&&w.twin&&!q.fin){const a=thickest(q.heads[0],w.crash.radius,umbra.recent)||q.heads[0];q.fin={x:a.x,z:a.z,y:landY(a.x,a.z),t:0};chime('dragonroar',4,heard(q.fin));omen(q.fin.x,q.fin.z,w.crash.radius,1.7,true,w.color,-TWIST);}
     if(q.fin)q.fin.t+=h;
     q.heads.forEach((o,k)=>flyDrake(q,o,k,w,h,age,home));
     if(q.fin&&!q.fin.done&&q.fin.t>=TWIST){
-      const f=q.fin;f.done=1;chime('dragoncrash',1,heard(f));starBurst(f.x,f.y+1,f.z,w.crash.radius,w.color,70);starBurst(f.x,f.y+3,f.z,w.crash.radius*.6,'#eafff4',40);puff(f.x,f.y+.5,f.z,calm?8:40,JADE);
-      if(!puppet){explode(f.x,f.y,f.z,w.crash.radius,w.crash.damage,20,12);if(!calm)ruin.quake=max(ruin.quake,.6);}
+      const f=q.fin;f.done=1;chime('dragoncrash',1,heard(f));puff(f.x,f.y+.5,f.z,calm?8:40,JADE);
+      if(!puppet){explode(f.x,f.y,f.z,w.crash.radius,w.crash.damage,20,12);}
     }
     if((q.beat-=h)<=0){
       q.beat=.07;
@@ -15986,7 +15990,7 @@ function advanceDrake(dt){
 const drakeAt=V3();
 function flyDrake(q,o,k,w,h,age,home){
   const pts=spineOf(k,o),tow=towed(),{x:x0,y:y0,z:z0}=tow&&o.was||o;o.was=tow?{x:o.x,y:o.y,z:o.z}:undefined;
-  if(o.sunk){o.sunk+=w.speed*1.3*h;return;}
+  if(o.sunk){if(!o.gone){o.gone=1;if(!q.fin)omen(o.x,o.z,3.2,.7,false,w.color);}o.sunk+=w.speed*1.3*h;return;}
   if(tow){if(q.fin?q.fin.t>=TWIST:home&&o.y<landY(o.x,o.z)-2.2)o.sunk=.01;}
   else if(q.fin){ // both wind up around one another and fall as one
     const t=q.fin.t/TWIST,a=q.fin.t*7.5+k*PI,r=4.6*(1-.75*t),y=q.fin.y+(t<.68?2+11*smooth(t/.68):14.5*(1-((t-.68)/.32)**2)-1.5),near=1-Math.exp(-(t<.68?3+13*t:45)*h);
@@ -15994,7 +15998,7 @@ function flyDrake(q,o,k,w,h,age,home){
     if(q.fin.t>=TWIST)o.sunk=.01;
   }else{
     const ground=landY(o.x,o.z),wall=surface(o.x,o.z).h;
-    if(age<.42){o.y+=20*(1-age*1.4)*h;}
+    if(age<DRAKE_CLIMB){o.y+=20*(1-age*1.15)*h;o.aim+=(k?-1:1)*1.6*h;} // up and around, roaring
     else{
       if((o.scan-=h)<=0){
         // It keeps to one foe until it has bitten it. A twin takes the next group over.
@@ -16008,7 +16012,7 @@ function flyDrake(q,o,k,w,h,age,home){
       o.y+=clamp(high-o.y,-(home?22:15)*h,30*h);if(!home)o.y=max(o.y,ground+.9);
       if(home&&o.y<ground-2.2)o.sunk=.01;
     }
-    const v=w.speed*(age<.42?.45:1)*h;o.x=clamp(o.x+sin(o.aim)*v,-EDGE,EDGE);o.z=clamp(o.z+cos(o.aim)*v,-EDGE,EDGE);
+    const v=w.speed*(age<DRAKE_CLIMB?.45:1)*h;o.x=clamp(o.x+sin(o.aim)*v,-EDGE,EDGE);o.z=clamp(o.z+cos(o.aim)*v,-EDGE,EDGE);
   }
   const dx=o.x-x0,dy=o.y-y0,dz=o.z-z0,flat=hypot(dx,dz);
   if(tow&&!flat&&!dy)return;
@@ -16026,38 +16030,120 @@ function alongSpine(pts,o,d,out){
   }
   return out.set(x,y,z);
 }
-function advanceUmbra(dt){for(const q of umbra.slits)q.t+=dt;umbra.slits=umbra.slits.filter(q=>q.t<q.life);advanceCrosses(dt);advanceVolley(dt);advanceSever(dt);advanceSmoke(dt);advanceDrake(dt);}
+function advanceUmbra(dt){for(const q of umbra.slits)q.t+=dt;umbra.slits=umbra.slits.filter(q=>q.t<q.life);advanceCrosses(dt);advanceVolley(dt);advanceSever(dt);advanceSmoke(dt);advanceDrake(dt);
+  for(const m of umbra.marks){const was=m.t;m.t+=dt;if(was<=0&&m.t>0)breakGround(m);}umbra.marks=umbra.marks.filter(m=>m.t<(m.power>.8?2.7:1.2));}
 
 // ---- How it all looks ----
-const SPINE_ROWS=70,SPINE_COLS=11;
-// The dragon's head, facing +Z: horns, mane, whiskers, fangs and burning eyes in one mesh.
-const drakeHead=(()=>{
-  const pos=[],nor=[],col=[],tint=new T.Color(),m=new T.Matrix4(),q=new T.Quaternion(),up=V3(0,1,0);
-  const put=(geo,c,x,y,z,sx=1,sy=1,sz=1,rx=0,ry=0,rz=0)=>{
-    const g=(geo.index?geo.toNonIndexed():geo.clone()).applyMatrix4(m.compose(V3(x,y,z),q.setFromEuler(new T.Euler(rx,ry,rz)),V3(sx,sy,sz)));g.computeVertexNormals();
-    pos.push(...g.attributes.position.array);nor.push(...g.attributes.normal.array);tint.set(c);for(let i=0;i<g.attributes.position.count;i++)col.push(tint.r,tint.g,tint.b);
+// ---- The dragon. One mesh holds head, body and legs, modelled straight along -Z in units of the body's size. The vertex shader lays it along the way the head has flown. ----
+// skin is [open sky, what it is, part, flex]. What: 0 to 1 scales to pale belly, 2 horn, 3 tooth, 4 eye, 5 throat, 6 hair, 7 whisker. Part: 1 swings with the jaw, 2 paddles.
+const BONES=48;
+function drakeShape(){
+  if(drakeModel)return drakeModel;
+  const pos=[],nor=[],skin=[],root=[],index=[],need=[];
+  const add=(g,kind,{part=0,at=0,rank=1,flex=0,power=1.5}={})=>{
+    const base=pos.length/3,p=g.attributes.position,m=g.attributes.normal,s=g.attributes.mixw,n=p.count;
+    for(let i=0;i<n;i++){
+      const k=at?1:1.32;pos.push(p.getX(i)*k,p.getY(i)*k,p.getZ(i)*k);nor.push(m.getX(i),m.getY(i),m.getZ(i));root.push(at);
+      skin.push(kind<0?s.getX(i):1,kind<0?s.getY(i):kind,part,typeof flex==='function'?flex(i/(n-1)):flex*(i/(n-1))**power);
+    }
+    for(const i of g.index.array)index.push(base+i);need.push([rank,g.index.count]);
   };
-  const cone=(c,a,b,r)=>{const A=V3(...a),B=V3(...b),v=B.clone().sub(A),e=new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(up,v.clone().normalize())),mid=A.add(B).multiplyScalar(.5);put(new T.ConeGeometry(1,1,6),c,mid.x,mid.y,mid.z,r,v.length(),r,e.x,e.y,e.z);};
-  const block=(back,front,len)=>{const g=new T.CylinderGeometry(front,back,len,8,1);g.rotateX(PI/2);g.rotateZ(PI/8);return g;};
-  const deep=0x0f6b4a,jade=0x2fc98d,pale=0xb9ffdf,gold=0xffd97a,white=0xf6fff9;
-  put(block(.78,.62,1.1),deep,0,.1,.2,1,.86,1);                         // skull
-  put(block(.56,.4,1.35),jade,0,.12,1.25,1.05,.6,1);                    // upper jaw
-  put(new T.SphereGeometry(.42,8,6),jade,0,.2,1.95,1.15,.66,.7);        // nose
-  for(const s of [-1,1]){
-    put(new T.SphereGeometry(.15,6,5),deep,s*.24,.42,2.05,1,.8,1);
-    put(block(.2,.1,1.1),deep,s*.42,.52,.75,1,.7,1,.18,s*-.12,0);       // brow
-    put(new T.OctahedronGeometry(.21),white,s*.56,.33,.86,.6,.75,1.35); // eye
-    cone(gold,[s*.36,.55,-.05],[s*.62,1.25,-.85],.17);cone(gold,[s*.58,1.12,-.7],[s*.72,1.5,-1.95],.12);cone(gold,[s*.6,1.2,-.8],[s*1.08,1.72,-1.1],.08); // antlers
-    cone(jade,[s*.6,.05,-.05],[s*1.35,.35,-.85],.24);                    // ear fin
-    for(let i=0;i<4;i++)cone(i%2?jade:pale,[s*(.5+.1*i),.35-.32*i,-.2],[s*(.95+.1*i),.62-.42*i,-1.5-.2*(i%2)],.2);  // mane
-    cone(white,[s*.42,-.02,1.75],[s*.42,-.52,1.8],.1);cone(white,[s*.44,-.02,1.35],[s*.44,-.3,1.38],.07);cone(white,[s*.32,-.5,1.55],[s*.34,-.16,1.6],.07); // fangs
-    let a=[s*.38,.12,2.05];for(const b of [[s*1.05,.28,2.0],[s*1.55,.02,1.35],[s*1.75,.3,.55],[s*2.0,.12,-.3]]){cone(pale,a,b,.055);a=b;} // whiskers
+  const soft=(a,b,k)=>smax(a,b,k),both=f=>{f(1);f(-1);};
+  // Skull and upper jaw
+  const skull=(X,y,z)=>{
+    const x=abs(X);let d=ell(x,y,z,0,.2,.3,.6,.5,.78);
+    d=smin(d,cap(x,y,z,0,0,.1,0,-.04,-1.15,.55,.5),.35);d=smin(d,ell(x,y,z,.4,.0,.42,.27,.33,.5),.2);
+    d=smin(d,ell(x,y,z,0,.1,1.45,.39,.3,1.05),.25);d=smin(d,ell(x,y,z,0,.2,2.32,.34,.25,.3),.16);
+    d=smin(d,cap(x,y,z,0,.42,.8,0,.38,2.05,.1,.08),.14);                       // ridge of the snout
+    for(let i=0;i<4;i++)d=smin(d,cap(x,y,z,.05,.4,1.05+i*.27,.33,.2,1.15+i*.27,.045,.035),.06); // wrinkles of the snarl
+    d=smin(d,ell(x,y,z,.2,.33,2.36,.14,.12,.2),.08);d=soft(d,-ell(x,y,z,.24,.35,2.54,.07,.055,.14),.05); // nostrils
+    d=smin(d,cap(x,y,z,.36,-.06,.8,.25,-.05,2.3,.1,.09),.09);                 // lip
+    d=soft(d,-ell(x,y,z,.52,.35,.93,.2,.13,.25),.07);                          // eye socket
+    d=smin(d,cap(x,y,z,.24,.5,1.28,.66,.72,.2,.13,.1),.07);                     // the angry brow
+    d=smin(d,cap(x,y,z,.46,.1,1.0,.64,.06,.3,.1,.13),.1);                      // cheekbone
+    return soft(d,-.17-y-1.6*max(0,.62-z),.07);
+  };
+  add(sculpt(skull,[-.92,-.72,-1.1],[.92,.96,2.8],.042,(x,y,z)=>smooth((.12-y)/.2)*smooth((.5-z)/.4)*.9),-1);
+  const chin=(X,y,z)=>{
+    const x=abs(X);let d=ell(x,y,z,0,-.33,1.15,.36,.17,1.1);d=smin(d,ell(x,y,z,.36,-.2,.42,.15,.25,.34),.14);d=smin(d,ell(x,y,z,0,-.34,2.05,.23,.17,.24),.1);
+    d=smin(d,cap(x,y,z,.33,-.26,.9,.2,-.25,2.1,.07,.07),.06);return soft(d,ell(x,y,z,0,-.16,1.3,.2,.14,.95)*-1,.05);
+  };
+  add(sculpt(chin,[-.62,-.62,0],[.62,.1,2.5],.045,(x,y)=>smooth((-.3-y)/.12)),-1,{part:1});
+  // Horns, teeth, eyes and tongue
+  both(s=>{
+    add(tube([[s*.3,.55,.25,.17],[s*.42,.92,-.25,.15],[s*.56,1.1,-.95,.115],[s*.8,1.42,-1.6,.07],[s*.78,1.82,-2.1,.012]],9,1,()=>0,.07),2);
+    add(tube([[s*.52,1.05,-.75,.09],[s*.82,1.35,-.72,.065],[s*.98,1.75,-.95,.01]],7),2,{rank:2});
+    add(tube([[s*.68,1.26,-1.3,.07],[s*1.02,1.4,-1.75,.05],[s*1.2,1.5,-2.3,.01]],7),2,{rank:3});
+    add(tube([[s*.42,.9,-.2,.08],[s*.34,1.3,-.3,.05],[s*.4,1.62,-.6,.01]],7),2,{rank:3});
+    add(tube([[s*.6,.05,.2,.12],[s*.92,.1,-.2,.09],[s*1.2,.3,-.75,.01]],7),2);
+    add(tube([[s*.55,-.2,.2,.1],[s*.8,-.28,-.15,.07],[s*1.02,-.2,-.6,.01]],7),2,{rank:2});
+    add(tube([[s*.18,.5,2.2,.06],[s*.2,.72,2.12,.045],[s*.24,.86,1.92,.008]],6),2,{rank:3});
+    add(sculpt((x,y,z)=>ell(x,y,z,s*.47,.34,.95,.14,.115,.17),s>0?[.25,.15,.7]:[-.69,.15,.7],s>0?[.69,.53,1.2]:[-.25,.53,1.2],.045),4);
+    for(let i=0;i<8;i++){const z=.8+i*.2,x=.34-.018*i,l=i===7?.42:i%3===1?.24:.15;add(tube([[s*x,-.06,z,l*.25+.02],[s*(x+.02),-.08-l*.6,z+.03,l*.17],[s*(x-.02),-.08-l,z-.05,.004]],6),3);}
+    for(let i=0;i<7;i++){const z=.92+i*.19,x=.3-.02*i,l=i===6?.32:.14;add(tube([[s*x,-.3,z,l*.24+.02],[s*(x+.02),-.26+l*.6,z+.02,l*.17],[s*x,-.24+l,z-.04,.004]],6),3,{part:1});}
+    // Whiskers stream from the nose, hair from the jaw and the back of the skull
+    add(tube([[s*.26,.18,2.4,.05],[s*.62,.36,2.42,.042],[s*1.0,.4,2.15,.036],[s*1.25,.24,1.6,.031],[s*1.38,.08,.9,.026],[s*1.48,.08,.1,.021],[s*1.62,.16,-.8,.016],[s*1.74,.12,-1.7,.011],[s*1.8,.1,-2.5,.004]],6),7,{flex:1});
+    add(tube([[s*.22,.1,2.45,.036],[s*.48,-.04,2.42,.031],[s*.74,-.22,2.05,.026],[s*.9,-.32,1.5,.02],[s*1.02,-.36,.8,.013],[s*1.1,-.4,.1,.004]],6),7,{flex:.8,rank:2});
+  });
+  add(tube([[0,-.22,.3,.17],[0,-.17,1.1,.15],[0,-.15,1.7,.1],[0,-.08,2.05,.01]],8,1.5),5,{part:1});
+  add(sculpt((x,y,z)=>ell(x,y,z,0,-.12,.55,.3,.13,.3),[-.4,-.35,.1],[.4,.1,1],.07),5);
+  for(let i=0;i<7;i++){const s=(i-3)/3,l=1.15-abs(s)*.35;add(tube([[s*.2,-.42,1.95-abs(s)*.35,.085],[s*.3,-.75,1.8-abs(s)*.4,.09],[s*.36,-.6-l*.6,1.3,.06],[s*.4,-.55-l*.75,.7,.006]],6,1.7),6,{part:1,flex:.55});}
+  // The mane, in three rings from the brow to the shoulders. Later ranks thicken it.
+  for(let r=0;r<3;r++)for(let i=0;i<13;i++){
+    const a=(i/12-.5)*4.5+(r%2)*.17,x=sin(a),y=cos(a),k=.5-.02*r,z=-.05-.34*r,h=hash(i,r,51),l=(1.15+.55*h)*(.85+.3*max(0,y))+.2*r;
+    add(tube([[x*k,y*k,z,.15],[x*(k+.33),y*(k+.33),z-.25*l,.16],[x*(k+.5+.15*h),y*(k+.46),z-.8*l,.1],[x*(k+.42),y*(k+.62+.2*h),z-1.45*l,.006]],6,1.9),6,{flex:.5,rank:(i+r)%2?1:2+r%2});
   }
-  for(let i=0;i<4;i++)cone(i%2?pale:jade,[0,.62-.02*i,.5-.3*i],[0,1.2-.05*i,-.35-.42*i],.17);
-  put(block(.52,.3,1.3),deep,0,-.5,1.0,.95,.38,1,.32);                  // lower jaw hangs open
-  for(const s of [-1,0,1])cone(pale,[s*.16,-.72,1.3],[s*.24,-1.25,.75],.12);
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('normal',new T.Float32BufferAttribute(nor,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));return g;
-})();
+  // Body: thick behind the neck, thin toward the tail, taller than wide
+  {
+    const R=170,C=24,g=new T.BufferGeometry(),p=[],m=[],mix=[],ix=[],along=[];
+    for(let i=0;i<=R;i++){const a=i/R,r=drakeThick(a),slope=(drakeThick(min(1,a+.004))-drakeThick(max(0,a-.004)))/.008*.05;
+      for(let k=0;k<=C;k++){const b=k/C*2*PI,x=sin(b),y=cos(b),v=V3(x*1.06,y*.94,slope).normalize();p.push(x*r*.94,y*r*1.05,0);m.push(v.x,v.y,v.z);mix.push(1,smooth((-y-.52)/.14),0,0);along.push(a);if(i<R&&k<C){const n=i*(C+1)+k;ix.push(n,n+C+1,n+1,n+1,n+C+1,n+C+2);}}}
+    const base=pos.length/3;pos.push(...p);nor.push(...m);skin.push(...mix);root.push(...along);for(const i of ix)index.push(base+i);need.push([1,ix.length]);
+  }
+  // A saw of horn down the back, legs, and a burning brush at the end of the tail
+  for(let i=0;i<46;i++){const a=.035+.93*i/45,r=drakeThick(a),h=r*(.62+.25*(i%2));add(tube([[0,r*.9,.12,r*.2],[0,r+h*.55,-.1,r*.14],[0,r+h,-.42,.006]],6,2.1),2,{at:a,rank:i%2?3:1});}
+  for(const [at,k] of [[.2,1],[.6,.86]])both(s=>{
+    const q=(...l)=>l.map(([x,y,z,r])=>[s*x*k,y*k,z*k,r*k]),o={at,part:2};
+    add(tube(q([.3,.05,.15,.3],[.68,-.2,-.05,.31],[1.05,-.52,-.45,.22],[1.18,-.72,-.8,.15]),10),0,{...o,flex:.35});
+    add(tube(q([1.17,-.66,-.84,.15],[1.2,-.98,-.42,.135],[1.22,-1.22,.02,.1],[1.22,-1.3,.2,.14],[1.22,-1.3,.36,.05]),9),0,{...o,flex:t=>.35+.65*t});
+    for(let c=-1.5;c<2;c++)add(tube(q([1.22+c*.09,-1.3,.2,.085],[1.22+c*.2,-1.2,.52,.075],[1.22+c*.24,-1.36,.8,.05],[1.22+c*.22,-1.66,.86,.004]),7),2,{...o,flex:()=>1});
+    add(tube(q([1.22,-1.3,.1,.08],[1.2,-1.38,-.18,.06],[1.2,-1.66,-.26,.004]),7),2,{...o,flex:()=>1});
+    for(let c=0;c<4;c++)add(tube(q([1.1,-.6-.05*c,-.72,.1],[1.25+.1*c,-.52-.12*c,-1.15,.09],[1.3+.14*c,-.3-.2*c,-1.75-.12*c,.006]),6,1.7),6,{...o,part:0,flex:.4,rank:c<2?1:3});
+  });
+  for(let i=0;i<9;i++){const a=(i/9)*2*PI,x=sin(a),y=cos(a),l=1.7+1.1*hash(i,3,52);add(tube([[x*.03,y*.03,.5,.09],[x*.2,y*.26,-.35,.15],[x*.3,y*.42,-l*.7,.1],[x*.14,y*.3,-l*1.35,.005]],6,1.8),6,{at:1,flex:.7});}
+  // Rank by rank, so a lower rank simply draws less of the list
+  const parts=[[],[],[],[]];let from=0;for(const [rank,count] of need){for(let i=from;i<from+count;i++)parts[rank-1].push(index[i]);from+=count;}
+  const attr={position:[pos,3],normal:[nor,3],skin:[skin,4],root:[root,1]};for(const k in attr)attr[k]=new T.Float32BufferAttribute(...attr[k]);
+  const list=new T.Uint32BufferAttribute(parts.flat(),1);let far=0;
+  const body=parts.map(l=>{const g=new T.BufferGeometry();for(const k in attr)g.setAttribute(k,attr[k]);g.setIndex(list);g.setDrawRange(0,far+=l.length);return g;});
+  const none=body[0].clone();for(const k in attr)none.setAttribute(k,attr[k]);none.setIndex(list);none.setDrawRange(0,0);
+  // Spirit fire along the back and low on both flanks
+  const fp=[],fs=[],fr=[],fi=[];
+  for(const [b,tall] of [[0,1.5],[.95,.75],[-.95,.75],[2.2,.45],[-2.2,.45]])for(let i=0;i<=130;i++)for(let j=0;j<5;j++){
+    const a=i/130,t=j/4,r=drakeThick(a),out=r*.8+t*tall*(.35+.75*r);fp.push(sin(b)*out,cos(b)*out,-t*t*1.1*tall);fs.push(1,b,0,t);fr.push(a);
+    if(i<130&&j<4){const n=fr.length-1;fi.push(n,n+5,n+1,n+1,n+5,n+6);}
+  }
+  const fire=new T.BufferGeometry();fire.setAttribute('position',new T.Float32BufferAttribute(fp,3));fire.setAttribute('normal',new T.Float32BufferAttribute(new Float32Array(fp.length).fill(.577),3));fire.setAttribute('skin',new T.Float32BufferAttribute(fs,4));fire.setAttribute('root',new T.Float32BufferAttribute(fr,1));fire.setIndex(fi);
+  return drakeModel={body,fire,none};
+}
+const drakeThick=a=>(.5+.22*smooth(a/.16))*(1-a**1.7*.9);
+const DRAKE_GLSL=`attribute vec4 skin;attribute float root;uniform vec3 bone[${BONES}],flank[${BONES}];uniform float span,sunk,len,size,time,gape,sway;
+  varying vec3 n,w,o,ahead;varying vec4 k;varying float s;
+  void lay(){
+    vec3 at=position,m=normal;k=skin;
+    if(skin.z>.5&&skin.z<1.5){float a=gape*.52,c=cos(a),i=sin(a);vec2 q=at.yz-vec2(-.16,.46);at.yz=vec2(c*q.x-i*q.y,i*q.x+c*q.y)+vec2(-.16,.46);m.yz=vec2(c*m.y-i*m.z,i*m.y+c*m.z);}
+    if(skin.z>1.5){float a=sin(time*5.5+root*17.+step(0.,at.x)*2.2);at.z+=skin.w*(a*.42-.25);at.y+=skin.w*.16*cos(time*5.5+root*17.+step(0.,at.x)*2.2);}
+    else if(skin.w>0.&&skin.y>1.5){float f=skin.w,q=at.z*1.5+dot(position.xy,vec2(2.3,1.7));at.x+=f*(.34*sin(time*6.5+q)-sway*f*1.3);at.y+=f*.3*cos(time*5.1+q*.8);}
+    s=root*len-at.z*size;float d=s-sunk,h=clamp(d/span,0.,1.)*${BONES-1}.;int i=min(int(h),${BONES-2});float f=h-float(i);
+    vec3 a=bone[max(i-1,0)],b=bone[i],c=bone[i+1],e=bone[min(i+2,${BONES-1})];
+    vec3 p=.5*(2.*b+f*(c-a+f*(2.*a-5.*b+4.*c-e+f*(3.*(b-c)+e-a))));
+    ahead=-(c-a+f*(2.*(2.*a-5.*b+4.*c-e)+f*3.*(3.*(b-c)+e-a)));ahead=length(ahead)>1e-5?normalize(ahead):vec3(0.,1.,0.);
+    vec3 side=mix(flank[i],flank[i+1],f);side=normalize(side-ahead*dot(side,ahead)+vec3(1e-5,0.,0.));vec3 up=cross(ahead,side);
+    if(sunk<=0.&&d<0.)p-=ahead*d;if(d>span&&span>=len-sunk-.05)p-=ahead*min(d-span,4.*size);
+    float loose=smoothstep(1.5,5.,s);p+=(side*sin(s*.8-time*4.2)*.34+up*cos(s*.62-time*3.4)*.2)*size*loose; // it swims
+    float on=(sunk>0.?smoothstep(0.,.5,d):1.)*(span<len-sunk-.05?1.-smoothstep(span-.5,span,d):1.); // only what is out of the ground
+    w=p+(side*at.x+up*at.y)*size*on;n=normalize(side*m.x+up*m.y+ahead*m.z);o=at;
+  }`;
 const shurikenGeo=(()=>{
   const s=new T.Shape();for(let i=0;i<8;i++){const a=i*PI/4,r=i%2?.26:1,b=i%2?a:a+.12;s[i?'lineTo':'moveTo'](sin(b)*r,cos(b)*r);}s.closePath();
   const hole=new T.Path();hole.absarc(0,0,.11,0,2*PI);s.holes.push(hole);
@@ -16159,28 +16245,127 @@ function forgeUmbra(){
       float n=n3(vec3(w.xz*.8,time*.3))*.6+n3(vec3(w.xz*2.3,time*.5))*.4,r=u.x/max(.01,front);if(r>1.)discard;
       float rim=exp(-abs(r-.97)*radius*6.)*(.45+.4*n);vec3 c=mix(vec3(.006,.01,.012),tint,clamp(rim+fire*n,0.,1.));
       gl_FragColor=vec4(c,clamp((.45+.4*n)*smoothstep(1.,.8,r)+rim,0.,1.)*fade);}`,{polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),2);
-  // Spirit fire over jade scales.
-  const flesh=(solid)=>`varying vec3 n,w;varying vec2 u;${solid?'varying vec3 c0;':''}uniform float time,tier,fade;uniform vec3 tint;void main(){
-      vec3 e=normalize(cameraPosition-w),m=normalize(n);float face=abs(dot(m,e)),rim=pow(1.-face,2.2),near=smoothstep(2.5,9.,distance(cameraPosition,w)),light=.55+.45*max(0.,m.y);
-      ${solid?`vec3 c=c0*mix(vec3(1.),tint*1.3,.35)*(.35+.9*light);float bright=smoothstep(.88,.97,min(c0.r,min(c0.g,c0.b)));c=mix(c,vec3(1.,.98,.72),bright*.9);float a=1.;`
-      :`float row=u.x*2.6,col=u.y*9.;vec2 g=vec2(fract(col+.5*mod(floor(row),2.))-.5,fract(row));float plate=smoothstep(.62,.5,length(vec2(g.x*1.05,g.y-.15))),edge=smoothstep(.34,.52,length(vec2(g.x*1.05,g.y-.15)))*plate;
-        float belly=smoothstep(.62,.9,-m.y);vec3 c=mix(tint*.07,tint*vec3(.2,.42,.34),plate*light);c+=tint*edge*.55;c=mix(c,tint*vec3(.95,1.,.8)*(.45+.35*step(.25,fract(u.x*3.))),belly);
-        float pulse=pow(.5+.5*sin(u.x*1.1-time*9.),6.);c+=tint*pulse*.35;float a=1.;`}
-      float fire=n3(vec3(w.xz*1.3,w.y*1.3-time*3.))*.6+n3(w*3.1-vec3(0.,time*5.,0.))*.4;
-      c+=tint*rim*(.7+fire);c=mix(c,vec3(.9,1.,.95),rim*smoothstep(.55,.85,fire)*.7);gl_FragColor=vec4(c,a*fade*near);}`;
-  const skinVS='attribute vec2 info;varying vec3 n,w;varying vec2 u;void main(){n=normal;w=position;u=info;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}';
-  const spines=[0,1].map(()=>{
-    const look={time:0,tier:1,fade:1,tint:new T.Color()},body=add(sheet(SPINE_ROWS,SPINE_COLS),paint(look,skinVS,flesh(false),{depthWrite:true}),3);
-    const mane=add(sheet(SPINE_ROWS,7),paint(look,skinVS,`varying vec3 n,w;varying vec2 u;uniform float time,tier,fade;uniform vec3 tint;void main(){
-        float up=abs(u.y),flame=n3(vec3(u.x*1.9+time*4.,up*2.2,1.))*.6+n3(vec3(u.x*4.6+time*7.,up*4.-time*2.,4.))*.4,near=smoothstep(2.5,9.,distance(cameraPosition,w));
-        float a=smoothstep(.0,.22,flame*1.15-up*.92)*(1.-up*.35);vec3 c=mix(tint*.75,vec3(.92,1.,.93),smoothstep(.45,.0,up)*flame*1.3);gl_FragColor=vec4(c,a*.92*fade*near);}`),4);
-    const head=add(drakeHead,paint(look,'attribute vec3 color;varying vec3 n,w,c0;varying vec2 u;void main(){c0=color;u=vec2(0.);n=mat3(modelMatrix)*normal;vec4 at=modelMatrix*vec4(position,1.);w=at.xyz;gl_Position=projectionMatrix*viewMatrix*at;}',flesh(true),{depthWrite:true}),3);
-    return {body,mane,head,pts:[],id:0};
+  // The dragons. They are drawn after the darkened picture, so they stay bright while the world goes dim. ink is 0 for jade, 1 for the black twin and 2 for the white one.
+  const shape=drakeShape(),spines=[0,1].map(()=>{
+    const look={time:0,tint:new T.Color(),ink:0,bone:Array.from({length:BONES},()=>V3()),flank:Array.from({length:BONES},()=>V3(1,0,0)),span:1,sunk:0,len:10,size:1,gape:0,sway:0,sun:V3().copy(moonDir),day:GLARE?1.25:1,surge:0};
+    const body=add(shape.body[0],paint(look,DRAKE_GLSL+'void main(){lay();gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}',
+      `varying vec3 n,w,o,ahead;varying vec4 k;varying float s;uniform float time,ink,size,day,surge;uniform vec3 tint,sun;
+      void main(){
+        vec3 e=cameraPosition-w;float far=length(e);e/=far;float near=smoothstep(2.,6.5,far);if(near<.02)discard; // thins out beside the lens
+        vec3 m=normalize(n);if(dot(m,e)<-.25)m=-m;vec3 f=normalize(ahead),q=normalize(cross(m,f));
+        float dark=step(.5,ink)*step(ink,1.5),pale=step(1.5,ink),kind=k.y,beat=pow(.5+.5*sin(s*.85+time*7.),8.),gloss=40.,shine=.5;
+        vec3 deep=mix(vec3(.002,.022,.016),vec3(.002,.003,.005),dark),mid=mix(vec3(.004,.15,.075),vec3(.010,.020,.024),dark),lip=mix(vec3(.10,.50,.27),tint*.32,dark);
+        deep=mix(deep,vec3(.07,.17,.15),pale);mid=mix(mid,vec3(.40,.58,.50),pale);lip=mix(lip,vec3(.96,1.,.97),pale);
+        vec3 c,glow=vec3(0.);
+        if(kind<1.05){
+          // Rows of overlapping scales, each a small tilted shield of its own shade, larger on the body than on the face
+          float a=atan(o.x,o.y),z=-s/size,snout=max(smoothstep(.6,1.3,z),smoothstep(.62,.8,o.y)*smoothstep(-.3,.2,z)),fine=mix(1.,1.9,smoothstep(.2,-1.,s/size)),part=step(1.5,k.z);
+          vec2 g=part>.5?vec2(a*2.5,o.y*5.+o.z*2.):vec2(a*(7./3.14159)*(fine>1.4?1.5:1.),s/size*3.1*fine);
+          float row=floor(g.y);g.x+=.5*mod(row,2.);vec2 id=vec2(floor(g.x),row),u=vec2(fract(g.x)-.5,fract(g.y));
+          float r=length(vec2(u.x*1.02,(u.y-.12)*.72)),in0=1.-smoothstep(.5,.53,r);           // the scale of this row, over the one behind it
+          vec2 v=in0>.5?u:vec2(fract(g.x+.5)-.5,u.y+1.);if(in0<.5)id=vec2(floor(g.x+.5),row-1.);
+          float rr=length(vec2(v.x*1.02,(v.y-.12)*.72)),edge=smoothstep(.3,.5,rr),own=h3(vec3(id,3.)),show=smoothstep(60.,22.,far)*(1.-k.y)*(1.-.88*snout);
+          float under=in0<.5?smoothstep(.5,.66,r):1.;                                           // shadow of the scale on top
+          m=normalize(m+show*(q*v.x*1.1-f*(v.y-.25)*.75+q*(own-.5)*.22));
+          c=mix(deep,mid,(.35+.65*own)*(1.-.45*edge));c=mix(c,lip,edge*edge*.75*show);c*=mix(1.,.28+.72*under,show);
+          c=mix(c,c*.55+mid*.4,.5*smoothstep(.5,1.,cos(a))); // darker along the back
+          glow+=tint*(1.-under)*show*(.07+1.3*beat+1.1*surge);
+          // Broad plates below
+          float band=fract(s/size*1.9*mix(1.,1.7,step(1.3,fine))),lipB=smoothstep(.72,.98,band);
+          vec3 belly=mix(mix(vec3(.42,.62,.42),vec3(.03,.07,.07),dark),vec3(.9,.97,.9),pale)*(.55+.45*band)*(1.-.75*lipB*step(.98-.9,band));
+          c=mix(c,belly,k.y);m=normalize(m+f*k.y*(band-.4)*.5);glow+=tint*k.y*(1.-smoothstep(0.,.1,band))*(.08+.9*beat);gloss=mix(46.,18.,k.y);shine=mix(.85,.3,k.y);
+        }else if(kind<2.5){float ring=n3(vec3(o.y*9.,o.z*9.,o.x*9.));c=mix(vec3(.30,.27,.17),vec3(.80,.78,.60),.35+.6*ring);c=mix(c,vec3(.05,.06,.07)+.12*ring,dark);c=mix(c,vec3(.75,.68,.42),pale*.6);gloss=60.;shine=.7;}
+        else if(kind<3.5){c=vec3(.92,.95,.86);gloss=70.;shine=.9;}
+        else if(kind<4.5){float iris=length(vec2(o.z-1.3,o.y-.45)),slit=abs(o.z-1.3)*5.+abs(o.y-.45)*1.1;c=vec3(.01);glow=mix(vec3(.96,1.,.62),mix(tint,vec3(.3,1.,.4),.5),smoothstep(.02,.15,iris))*1.25;glow*=smoothstep(.14,.24,slit)*(1.-.8*smoothstep(.13,.2,iris));shine=1.;gloss=120.;}
+        else if(kind<5.5){float l=n3(vec3(o.xy*5.,o.z*4.-time*5.));c=vec3(.01,.06,.04);glow=mix(tint,vec3(.9,1.,.9),l)*(.5+l)*(.6+surge);}
+        else{ // hair and whiskers: ink at the root, jade along the lock, burning white at the tip
+          float lock=.65+.7*n3(vec3(dot(o.xy,vec2(9.,7.)),o.z*1.4,2.)),t=clamp(k.w*1.9,0.,1.);
+          c=mix(deep,mix(mid*1.3,tint*.22,.4),t)*lock;c=mix(c,vec3(.75,1.,.85)*.7,t*t*t*.8);if(pale>.5)c=mix(vec3(.10,.24,.21),vec3(.92,1.,.96),t)*lock;if(dark>.5)c=mix(vec3(.004,.006,.008),tint*.55,t*t*t)*lock;
+          glow+=tint*t*t*(.05+.3*n3(vec3(o.z*3.-time*6.,o.xy*2.)));if(kind>6.5){c=mix(tint*.5,vec3(.9,1.,.94),k.w);glow+=tint*.35;}shine=.35;gloss=22.;
+        }
+        vec3 h=normalize(sun+e);float day0=max(0.,dot(m,sun)),wrap=.5+.5*dot(m,sun),face0=max(0.,dot(m,e)),rim=pow(1.-face0,3.2);
+        c*=k.x*(vec3(.16,.24,.27)+vec3(.30,.36,.36)*max(0.,m.y)+vec3(1.12,1.06,.94)*(day0*.8+wrap*wrap*.3)*day);
+        c+=vec3(.75,1.,.9)*shine*k.x*(pow(max(0.,dot(m,h)),gloss)*.9+pow(max(0.,dot(m,normalize(e+vec3(0.,.8,0.)))),gloss*.5)*.22);
+        float lick=n3(vec3(w.xz*1.4,w.y*1.4-time*3.))*.6+n3(w*3.3-vec3(0.,time*5.,0.))*.4;
+        c+=glow+tint*rim*(.22+.75*lick)*(.7+surge);
+        gl_FragColor=vec4(c,near);}`,{depthWrite:true,forceSinglePass:true}),4.2);
+    body.castShadow=true;body.customDepthMaterial=new T.ShaderMaterial({side:T.DoubleSide,uniforms:body.material.uniforms,vertexShader:DRAKE_GLSL+'void main(){lay();gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}',
+      fragmentShader:'#include <packing>\nvoid main(){gl_FragColor=packDepthToRGBA(gl_FragCoord.z);}'});
+    const mane=add(shape.fire,paint(look,DRAKE_GLSL+'void main(){lay();gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}',
+      `varying vec3 n,w,o,ahead;varying vec4 k;varying float s;uniform float time,ink,len,surge;uniform vec3 tint;
+      void main(){
+        float up=k.w,g=k.y*5.,flame=n3(vec3(s*1.5+up*1.6-time*2.6,up*1.7-time*2.2,g))*.58+n3(vec3(s*3.9+up*3.-time*5.,up*3.4-time*4.,g+4.))*.3+n3(vec3(s*9.-time*9.,up*7.-time*6.,g))*.12;
+        float cut=flame*(1.25+.3*surge)-up*.88-.1,a=smoothstep(.02,.1,cut);if(a<.01)discard;
+        float hot=smoothstep(.12,.5,cut),dark=step(.5,ink)*step(ink,1.5);
+        vec3 c=mix(vec3(.0,.03,.025),tint*.8,smoothstep(.03,.17,cut));c=mix(c,vec3(.9,1.,.94),hot*(1.-.7*dark));c=mix(c,vec3(.004,.008,.01),dark*smoothstep(.2,.42,cut)); // the black twin burns black
+        gl_FragColor=vec4(c,a*.93*smoothstep(0.,.02,s/len)*smoothstep(2.,7.5,distance(cameraPosition,w)));}`),4.3);
+    return {body,mane,look:body.material.uniforms,fire:mane.material.uniforms,pts:[],id:0,side:V3(1,0,0),gape:0,sway:0};
   });
-  return {all,arcs,slit,waves,steel,tails,cuts,cloud,floor,spines,stars:[],scars:[],slits:[],trails:[],recent:new WeakMap()};
+  // Mist it swims through and embers it sheds, all in one draw. born is [place, time], way [speed, life], kind [size, 0 mist or 1 ember, seed].
+  const quad=[-1,-1,0,1,-1,0,1,1,0,-1,1,0],MIST=520,mistGeo=new T.InstancedBufferGeometry();mistGeo.setAttribute('position',new T.Float32BufferAttribute(quad,3));mistGeo.setIndex([0,1,2,0,2,3]);mistGeo.instanceCount=MIST;
+  for(const [k,n] of [['born',4],['way',4],['kind',3]])mistGeo.setAttribute(k,new T.InstancedBufferAttribute(new Float32Array(MIST*n).fill(k==='born'?-99:0),n).setUsage(T.DynamicDrawUsage));
+  const mist=add(mistGeo,paint({now:0,tint:new T.Color(),thick:GLARE?.8:.55},`attribute vec4 born,way;attribute vec3 kind;uniform float now;varying vec2 v;varying float u,near;varying vec3 q;
+    void main(){v=position.xy;q=kind;float t=now-born.w;u=t/max(.01,way.w);if(u<0.||u>=1.){gl_Position=vec4(0.,0.,9.,1.);return;}
+      float slow=(1.-exp(-2.2*t))/2.2;vec3 p=born.xyz+way.xyz*slow+vec3(0.,kind.y>.5?.9*t:.25*t,0.);
+      if(kind.y>.5)p+=vec3(sin(now*5.+kind.z),cos(now*4.+kind.z*2.),cos(now*6.+kind.z))*.35*u;
+      vec4 at=viewMatrix*vec4(p,1.);near=-at.z;float r=kind.x*(kind.y>.5?1.-u*u:.55+1.25*sqrt(u));
+      if(kind.y>.5){vec2 d=(viewMatrix*vec4(way.xyz*exp(-2.2*t)+vec3(0.,.9,0.),0.)).xy;float l=length(d);d=l>.01?d/l:vec2(0.,1.);at.xy+=(d*v.y*(1.+min(2.5,l*.2))+vec2(d.y,-d.x)*v.x)*r;}else at.xy+=v*r;
+      gl_Position=projectionMatrix*at;}`,
+    `varying vec2 v;varying float u,near;varying vec3 q;uniform float now,thick;uniform vec3 tint;void main(){
+      float d=length(v);if(d>1.)discard;
+      if(q.y>.5){float a=(1.-smoothstep(.1,1.,d))*(1.-u);gl_FragColor=vec4(mix(tint,vec3(.92,1.,.95),1.-smoothstep(0.,.45,d)),a*smoothstep(1.,3.,near));}
+      else{float f=n3(vec3(v*1.6+q.z,q.z+now*.4))*.6+n3(vec3(v*3.7-q.z,now*.6))*.4,a=(1.-smoothstep(.2,1.,d+.8*(f-.45)))*smoothstep(0.,.12,u)*(1.-u)*(1.-u);
+        gl_FragColor=vec4(mix(vec3(.01,.05,.045),mix(tint,vec3(.85,1.,.95),.45),smoothstep(.3,.75,f+.25*v.y)),a*thick*smoothstep(3.,9.,near));}}`),4.1);
+  // Where a dragon comes out of the ground or falls back into it: a seal, a torrent of spirit fire and a breaking ring.
+  const RINGS=22,TURN=97,pipe=new T.CylinderGeometry(1,1,1,56,18,true).translate(0,.5,0);
+  const omens=[0,1,2].map(()=>{
+    const u={time:0,t:0,radius:5,power:1,twin:0,tint:new T.Color(),fade:1};
+    const seal=add(sheet(RINGS,TURN),paint(u,'attribute vec2 info;varying vec2 v;void main(){v=info;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}',
+      `varying vec2 v;uniform float time,t,radius,twin,fade;uniform vec3 tint;
+      float line(float x,float at,float wide){return 1.-smoothstep(wide,wide+.012,abs(x-at));}
+      void main(){
+        float r=v.x,a=v.y*6.28318,wake=clamp(1.+t/mix(.5,1.2,twin),0.,1.),burst=max(0.,t),spin=time*.35+wake*wake*2.;
+        float draw=smoothstep(0.,.2,wake*1.35-r),lines=max(line(r,.965,.012),line(r,.62,.008));lines=max(lines,line(r,.925,.004));
+        // Eight trigrams of three bars, whole or broken
+        float turn=(a-spin*.5)/.785398,cell=floor(turn),x=fract(turn)-.5,bar=(r-.665)/.075,row=floor(bar),wide=abs(x)*r;
+        if(row>=0.&&row<3.){float n=mod(floor(mod(cell,8.)/exp2(row)),2.);lines=max(lines,step(.16,fract(bar))*step(fract(bar),.84)*step(wide,.21)*max(n,step(.045,wide)));}
+        vec2 p=vec2(sin(a+spin),cos(a+spin))*r;vec3 c=tint;float ink=0.,white=0.;
+        if(twin>.5){ // the two dragons: black and white, each with an eye of the other
+          vec2 q=p/.58;float l=length(q);if(l<1.){float s=step(0.,q.x),top=length(q-vec2(0.,.5)),low=length(q+vec2(0.,.5));if(top<.5)s=1.;if(low<.5)s=0.;if(top<.15)s=0.;if(low<.15)s=1.;white=s;ink=1.-s;}
+        }else{ // a whirl opening on the dark below
+          float arm=.5+.5*sin(a*3.+log(r+.03)*7.+time*7.),hole=smoothstep(.5*wake+.12,.28*wake,r);ink=hole;lines=max(lines,smoothstep(.62,.95,arm)*step(r,.6)*smoothstep(.05,.4,r)*wake);}
+        float crack=pow(1.-abs(2.*n3(vec3(p*7.,radius))-1.),9.)+.7*pow(1.-abs(2.*n3(vec3(p*15.,radius+4.))-1.),11.);
+        float hot=exp(-burst*3.)*step(0.,t),lit=max(lines,crack*(.25+hot)*smoothstep(1.,.5,r));
+        c=mix(vec3(.004,.012,.012),mix(tint*.8,vec3(.92,1.,.95),white*.8+hot*.6),clamp(max(lit,white*.9),0.,1.));
+        float alpha=max(max(lit*.95,white*.8),max(ink*.88,.5*smoothstep(1.,.86,r)))*draw*smoothstep(1.,.975,r);
+        gl_FragColor=vec4(c,alpha*fade);}`,{polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}),2.5);
+    const torrent=add(pipe,paint({...u},`uniform float t,power,time,radius;varying vec2 v;varying vec3 w;void main(){
+        v=uv;float h=uv.y,open=1.-exp(-t*9.),die=smoothstep(.25,1.,t/(.55+.5*power)),a=uv.x*6.28318+h*2.2-t*5.;
+        float r=radius*(.18+.12*open)*(1.+.7*exp(-h*7.)+.6*h*h+.5*die)*(1.+.08*sin(a*3.+time*9.));
+        vec4 at=modelMatrix*vec4(sin(a)*r,h*(7.+13.*power)*open,cos(a)*r,1.);w=at.xyz;gl_Position=projectionMatrix*viewMatrix*at;}`,
+      `varying vec2 v;varying vec3 w;uniform float t,power,time;uniform vec3 tint;void main(){
+        float life=t/(.55+.5*power);if(life>1.||t<0.)discard;vec2 c=vec2(cos(v.x*6.28318),sin(v.x*6.28318));
+        float f=n3(vec3(c*2.6,v.y*3.-time*7.))*.5+n3(vec3(c*6.,v.y*7.-time*13.))*.32+n3(vec3(c*13.,v.y*12.-time*19.))*.18;
+        float cut=f*1.35-.22-.55*v.y*v.y-life*.75,a=smoothstep(.02,.12,cut);if(a<.01)discard;
+        vec3 k=mix(vec3(.0,.05,.04),tint*.85,smoothstep(.03,.2,cut));k=mix(k,vec3(.93,1.,.96),smoothstep(.3,.75,cut));
+        gl_FragColor=vec4(k,a*.8*(.45+.55*smoothstep(.05,.3,abs(fract(v.y*2.+f)-.5)))*smoothstep(3.,10.,distance(cameraPosition,w)));}`),4.4);
+    const surf=add(sheet(5,65),paint({...u},'attribute vec2 info;varying vec2 v;varying vec3 w;void main(){v=info;w=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}',
+      `varying vec2 v;varying vec3 w;uniform float t,time,fade;uniform vec3 tint;void main(){
+        float f=n3(vec3(w.xz*1.1,w.y*1.6-time*4.))*.6+n3(vec3(w.xz*3.,w.y*3.-time*7.))*.4,cut=f*1.3-v.x*.85-(1.-fade)*.9,a=smoothstep(.0,.1,cut);
+        vec3 c=mix(vec3(.0,.04,.035),tint*.85,smoothstep(.02,.16,cut));c=mix(c,vec3(.92,1.,.96),smoothstep(.22,.5,cut));gl_FragColor=vec4(c,a*.9*smoothstep(2.5,7.,distance(cameraPosition,w)));}`),4.05);
+    return {seal,torrent,surf};
+  });
+  // The pearl the twins chase up into the sky and bring down
+  const pearl=add(plane,paint({time:0,tint:new T.Color(),grow:0,at:V3()},'varying vec2 v;uniform vec3 at;uniform float grow;void main(){v=position.xy;vec4 q=viewMatrix*vec4(at,1.);q.xy+=v*grow*4.6;gl_Position=projectionMatrix*q;}',
+    `varying vec2 v;uniform float time,grow;uniform vec3 tint;void main(){
+      float r=length(v),a=atan(v.y,v.x),orb=.24;vec2 c=vec2(cos(a),sin(a));float f=n3(vec3(c*2.2,r*4.-time*4.))*.6+n3(vec3(c*5.,r*8.-time*7.))*.4;
+      float ball=1.-smoothstep(orb-.02,orb,r),flame=smoothstep(.02,.16,f*1.2-.25-(r-orb)*1.5)*step(orb-.02,r),ray=pow(max(0.,sin(a*7.+time)*sin(a*4.-time*1.4)),5.)*(1.-smoothstep(.3,1.,r));
+      float swirl=.5+.5*sin(a*2.+r*26.-time*6.);vec3 k=mix(mix(tint*.4,tint,smoothstep(.02,.4,f)),mix(tint*.9,vec3(1.),.45+.5*swirl*(1.-r/orb*.4)),ball);
+      gl_FragColor=vec4(mix(k,vec3(.95,1.,.97),ray*.7),max(ball,max(flame*.9,ray*.75))*(1.-smoothstep(.9,1.,r)));}`),4.5);
+  return {all,arcs,slit,waves,steel,tails,cuts,cloud,floor,spines,mist,misted:0,omens,pearl,marks:[],stars:[],scars:[],slits:[],trails:[],recent:new WeakMap()};
 }
 let umbra=forgeUmbra();
-function clearUmbra(){for(const m of umbra.all)m.visible=false;for(const w of umbra.waves)w.on=false;umbra.stars=[];umbra.scars=[];umbra.slits=[];umbra.trails=[];for(const s of umbra.spines){s.id=0;s.pts=[];}delete umbra.floor.userData.id;}
+function clearUmbra(){for(const m of umbra.all)m.visible=false;for(const w of umbra.waves)w.on=false;umbra.stars=[];umbra.scars=[];umbra.slits=[];umbra.trails=[];umbra.marks=[];umbra.misted=0;umbra.mist.geometry.attributes.born.array.fill(-99);umbra.mistNew=true;for(const s of umbra.spines){s.id=0;s.pts=[];}delete umbra.floor.userData.id;}
 const umbraTint=new T.Color(),sideV=V3(),topV=V3(),tanV=V3(),spinA=V3(),spinB=V3();
 function drawUmbra(dt){
   const f=umbra,s=S.umbra,live=!!S.ninja&&!S.over&&!S.down,a=live&&S.cut;
@@ -16251,29 +16436,92 @@ function drawUmbra(dt){
       at.needsUpdate=info.needsUpdate=true;
     }
   }
-  drawDrake(live&&s.drake);
+  drawDrake(live&&s.drake,dt);
 }
-function drawDrake(q){
-  umbra.spines.forEach((sp,k)=>{
+// A dragon comes out of the ground here, or goes back into it. t runs from below zero while the seal is drawn, and everything breaks loose at zero.
+function omen(x,z,radius,power,twin,color,t=0){
+  const l=umbra.marks;if(l.length>=umbra.omens.length)l.shift();l.push({x,z,y:landY(x,z),radius,power,twin,color,t});
+}
+// Mist (0) or an ember (1), thrown from a place. Only for show.
+function breathe0(x,y,z,vx,vy,vz,life,size,kind){
+  const g=umbra.mist.geometry.attributes,n=umbra.misted++%umbra.mist.geometry.instanceCount;
+  g.born.setXYZW(n,x,y,z,clock);g.way.setXYZW(n,vx,vy,vz,life);g.kind.setXYZ(n,size,kind,Math.random()*40);umbra.mistNew=true;
+}
+// Green lightning: thin cuts laid end to end down a crooked way.
+function skyBolt(x,y,z,color){
+  const hue=jadeBolt.set(color).clone();let px=x+(Math.random()-.5)*16,py=y+34,pz=z+(Math.random()-.5)*16;
+  for(let i=1;i<=8;i++){const t=i/8,w=(1-t)*8,nx=x+(px-x)*(1-t)*.9+(Math.random()-.5)*w,ny=y+34*(1-t),nz=z+(pz-z)*(1-t)*.9+(Math.random()-.5)*w;
+    flick((px+nx)/2,(py+ny)/2,(pz+nz)/2,(nx-px)*.72,(ny-py)*.72,(nz-pz)*.72,.13,.3,hue);[px,py,pz]=[nx,ny,nz];}
+}
+const jadeBolt=new T.Color(),rollV=V3();
+// What the ground, the air and the sky do the moment one breaks through.
+function breakGround(m){
+  const near=max(0,1-hypot(cam.position.x-m.x,cam.position.z-m.z)/50),n=round((calm?8:46)*m.power),stones=ruin.pools[2][1];
+  for(let i=0;i<n;i++){
+    const a=Math.random()*2*PI,v=(3+Math.random()*10)*(.6+.5*m.power),d=Math.random()*m.radius*.4;
+    breathe0(m.x+sin(a)*d,m.y+.4,m.z+cos(a)*d,sin(a)*v,i%2?8+Math.random()*22*m.power:1+Math.random()*3,cos(a)*v,.7+Math.random()*1.1,i%2?.1+Math.random()*.16:1.1+Math.random()*1.5,i%2);
+    if(i%3===0){stones.push({t:0,seed:Math.random(),x:m.x+sin(a)*d,y:m.y+.3,z:m.z+cos(a)*d,vx:sin(a)*v,vy:7+Math.random()*14*m.power,vz:cos(a)*v,life:.9+Math.random()*.8,size:.09+Math.random()*.24,turn:Math.random()*28-14});if(stones.length>360)stones.shift();}
+  }
+  if(calm)return;
+  ruin.quake=max(ruin.quake,(.24+.34*m.power)*near);if(!puppet)ruin.flare=max(ruin.flare,.7*min(1,m.power));
+  if(m.power>.8)for(let i=0;i<(m.twin?6:3);i++)skyBolt(m.x+(Math.random()-.5)*m.radius,m.y,m.z+(Math.random()-.5)*m.radius,m.color);
+}
+function drawDrake(q,dt){
+  const f=umbra,shown=!!S.ninja&&!S.over;
+  f.spines.forEach((sp,k)=>{
     const o=q?.heads?.[k],w=q&&DRAKE[q.rank],long=o?min(w.long,o.run)-o.sunk:0,on=long>.3&&sp.id===o.id;
-    sp.body.visible=sp.mane.visible=on;sp.head.visible=on&&!o.sunk;if(!on)return;
-    umbraTint.set(w.color);for(const m of [sp.body,sp.mane,sp.head]){const u=m.material.uniforms;u.tint.value.copy(umbraTint);u.tier.value=q.rank;u.fade.value=1;}
-    sp.head.position.set(o.x,o.y,o.z);sp.head.rotation.set(-o.pitch*.8,o.aim,0,'YXZ');sp.head.scale.setScalar(w.size*.95*(calm?1:1+.03*sin(clock*9)));
-    const at=sp.body.geometry.attributes,fin=sp.mane.geometry.attributes,step=.35;
-    for(let i=0;i<SPINE_ROWS;i++){
-      const d=long*i/(SPINE_ROWS-1),s=d+o.sunk,part=s/w.long;
-      alongSpine(sp.pts,o,d,drakeAt);alongSpine(sp.pts,o,max(0,d-step),spinA);alongSpine(sp.pts,o,min(long,d+step),spinB);
-      tanV.subVectors(spinA,spinB);if(tanV.lengthSq()<1e-6)tanV.set(sin(o.aim),0,cos(o.aim));tanV.normalize();
-      sideV.set(tanV.z,0,-tanV.x);if(sideV.lengthSq()<.02)sideV.set(cos(o.aim),0,-sin(o.aim));sideV.normalize();topV.crossVectors(tanV,sideV).normalize();
-      const r=w.size*(.62+.3*smooth(part/.25))*(1-part**2.4)+.02;
-      for(let j=0;j<SPINE_COLS;j++){const b=j/(SPINE_COLS-1)*2*PI,x=sin(b),y=cos(b),n=i*SPINE_COLS+j,nx=sideV.x*x+topV.x*y,ny=sideV.y*x+topV.y*y,nz=sideV.z*x+topV.z*y;at.position.setXYZ(n,drakeAt.x+nx*r,drakeAt.y+ny*r,drakeAt.z+nz*r);at.normal.setXYZ(n,nx,ny,nz);at.info.setXY(n,s,j/(SPINE_COLS-1));}
-      // The burning mane: a tall crest on top and two low flames at the sides.
-      const tall=w.size*(.95+.35*q.rank/4)*(1-part**3)*min(1,.3+d);
-      [[-1,-1.5,.35],[-.5,-.75,.2],[0,-.1,.75],[1,0,1.9],[0,.1,.75],[.5,.75,.2],[1,1.5,.35]].forEach(([v,x,y],j)=>{const n=i*7+j,X=x*(r+.12),Y=j===3?r+tall:j===2||j===4?r*.9:y*r;fin.position.setXYZ(n,drakeAt.x+sideV.x*X+topV.x*Y-tanV.x*abs(v)*.5,drakeAt.y+sideV.y*X+topV.y*Y,drakeAt.z+sideV.z*X+topV.z*Y-tanV.z*abs(v)*.5);fin.info.setXY(n,s,v);});
+    sp.body.visible=sp.mane.visible=on;
+    if(!on){sp.gape=0;if(shown&&!sp.warm){sp.warm=true;sp.body.visible=true;sp.body.geometry=drakeShape().none;}return;} // one empty draw readies its shadow and buffers before the first cast
+    // Where the spine runs. The flanks roll into every turn, and lean back upright along its length.
+    const u=sp.look,step=long/(BONES-1),bone=u.bone.value,flank=u.flank.value;
+    for(let i=0;i<BONES;i++)alongSpine(sp.pts,o,step*i,bone[i]);
+    const side=sideV.copy(sp.side);let bend=0;
+    for(let i=0;i<BONES;i++){
+      const a=bone[max(0,i-1)],b=bone[min(BONES-1,i+1)];tanV.subVectors(a,b);if(tanV.lengthSq()<1e-6)tanV.set(sin(o.aim),0,cos(o.aim));tanV.normalize();
+      side.addScaledVector(tanV,-side.dot(tanV));if(side.lengthSq()<1e-4)side.set(cos(o.aim),0,-sin(o.aim));side.normalize();
+      const flat=hypot(tanV.x,tanV.z);topV.set(tanV.z,0,-tanV.x);if(flat>.05)side.lerp(topV.multiplyScalar(1/flat),(i?.16:.1)*flat*flat).normalize();
+      if(!i)sp.side.copy(side);
+      const c=bone[max(0,i-3)],d=bone[i],e=bone[min(BONES-1,i+3)],turn=Math.atan2((c.z-d.z)*(d.x-e.x)-(c.x-d.x)*(d.z-e.z),(c.x-d.x)*(d.x-e.x)+(c.z-d.z)*(d.z-e.z))/max(.4,step*3);
+      bend+=(clamp(turn*2.6,-1,1)*flat-bend)*.35;
+      topV.crossVectors(tanV,side);flank[i].copy(side).multiplyScalar(cos(bend)).addScaledVector(topV,sin(bend));
+      if(!i)sp.sway+=(clamp(turn*3,-1.2,1.2)-sp.sway)*(1-Math.exp(-6*dt));
     }
-    for(const g of [at,fin])g.position.needsUpdate=g.info.needsUpdate=true;at.normal.needsUpdate=true;
-    if(playing&&!calm&&!o.sunk&&Math.random()<.7)shed(o.x+(Math.random()-.5)*2,o.y+Math.random(),o.z+(Math.random()-.5)*2,jadeHue,.25+Math.random()*.3,.6);
+    // It opens its jaws at the roar and again for whatever it is about to bite.
+    const g=o.goal,near=g?hypot(g.x-o.x,g.y-o.y,g.z-o.z):99,age=q.t-DRAKE_RISE,gape=age<1.1||q.fin?1:near<3?.05:near<11?1:.22+.12*sin(clock*3+k);
+    sp.gape+=(gape-sp.gape)*(1-Math.exp(-(gape<sp.gape?26:9)*dt));
+    for(const m of [sp.look,sp.fire]){
+      m.tint.value.set(w.twin&&k?'#b6ffe0':w.color).lerp(jadeBolt.set('#22ff7a'),w.twin?.4:.45);m.ink.value=w.twin?k+1:0;m.time.value=calm?clock*.35:clock%4000;m.span.value=long;m.sunk.value=o.sunk;m.len.value=w.long;m.size.value=w.size;m.gape.value=sp.gape;m.sway.value=sp.sway;
+      m.surge.value=max(1-smooth(age/1.2),q.fin?smooth(q.fin.t/TWIST):0)*(calm?.4:1);
+    }
+    sp.fire.bone.value=bone;sp.fire.flank.value=flank;sp.body.geometry=drakeShape().body[q.rank-1];
+    if(!playing||!shown)return;
+    // Mist pours off the whole length of it, embers off the head and the brush.
+    for(let n=(calm?.25:1)*(5+q.rank)*dt*12;n>0;n--){
+      if(Math.random()>n)break;const d=Math.random()**1.4*long,ember=Math.random()<.55;alongSpine(sp.pts,o,d,drakeAt);
+      breathe0(drakeAt.x+(Math.random()-.5)*1.6*w.size,drakeAt.y+(ember?.2:-.5)*w.size,drakeAt.z+(Math.random()-.5)*1.6*w.size,(Math.random()-.5)*3,ember?1+Math.random()*3:-.3,(Math.random()-.5)*3,ember?.5+Math.random()*.9:.8+Math.random()*.8,ember?.06+Math.random()*.11:.8+Math.random()*1.1*w.size,ember?1:0);
+    }
   });
+  const m=f.mist;m.visible=shown&&f.misted>0;
+  if(m.visible){m.material.uniforms.now.value=clock;m.material.uniforms.tint.value.set(DRAKE[drakeRank()||q?.rank||1].color);if(f.mistNew){for(const k of ['born','way','kind'])m.geometry.attributes[k].needsUpdate=true;f.mistNew=false;}}
+  f.omens.forEach((o,i)=>{
+    const p=f.marks[i];if(!p||!shown){o.seal.visible=o.torrent.visible=o.surf.visible=false;return;}
+    const out=1-smooth((p.t-1.1)/1.5);
+    o.seal.visible=p.power>.8;o.torrent.visible=p.t>0&&p.t<1.2;o.surf.visible=p.t>0&&p.t<.75;
+    for(const m of [o.seal,o.torrent,o.surf]){const u=m.material.uniforms;u.time.value=calm?clock*.35:clock%4000;u.t.value=p.t;u.radius.value=p.radius;u.power.value=p.power;u.twin.value=p.twin?1:0;u.tint.value.set(p.color);u.fade.value=m===o.seal?out:1-smooth(p.t/.75);}
+    o.torrent.position.set(p.x,p.y-.4,p.z);
+    if(o.seal.visible&&o.seal.userData.mark!==p){ // lay the seal over the hill once
+      o.seal.userData.mark=p;const at=o.seal.geometry.attributes.position,info=o.seal.geometry.attributes.info,C=at.count/22;
+      for(let r=0;r<22;r++)for(let c=0;c<C;c++){const d=r/21,a=c/(C-1)*2*PI,x=p.x+sin(a)*d*p.radius,z=p.z+cos(a)*d*p.radius;at.setXYZ(r*C+c,x,landY(x,z)+.09,z);info.setXY(r*C+c,d,c/(C-1));}
+      at.needsUpdate=info.needsUpdate=true;
+    }
+    if(o.surf.visible){
+      const at=o.surf.geometry.attributes.position,info=o.surf.geometry.attributes.info,r=p.radius*(.25+1.0*(1-(1-p.t/.75)**2.5)),tall=(.9+1.3*p.power)*(1-.5*p.t);
+      for(let c=0;c<65;c++){const a=c/64*2*PI,x=sin(a),z=cos(a),y=landY(p.x+x*r,p.z+z*r);for(let j=0;j<5;j++){const t=j/4,d=r+t*t*.7;at.setXYZ(j*65+c,p.x+x*d,y-.1+t*tall,p.z+z*d);info.setXY(j*65+c,t,c/64);}}
+      at.needsUpdate=info.needsUpdate=true;
+    }
+  });
+  const fin=shown&&q?.fin,p=f.pearl;p.visible=!!fin&&fin.t<TWIST;
+  if(p.visible){const u=p.material.uniforms,[a,b]=q.heads;u.time.value=clock;u.tint.value.set(DRAKE[q.rank].color);u.grow.value=smooth(fin.t/.5)*(1+.25*smooth((fin.t-.9)/.4));u.at.value.set((a.x+b.x)/2,max((a.y+b.y)/2,fin.y+1.5),(a.z+b.z)/2);}
 }
 
 // ---- His body. Legs come from the shared gait. The swords ride on his back until he needs them ----
