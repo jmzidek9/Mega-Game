@@ -96,8 +96,9 @@ dt{color:var(--gold)}dd{margin:0}
 #duelBar{position:absolute;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:18px;align-items:start;width:min(56vw,860px);font:var(--small);color:var(--cream);text-shadow:0 1px 3px #000}
 #duelBar[hidden]{display:none}
 #duelBar b{display:block;font:clamp(13px,1.2vw,19px) Georgia;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#duelBar .bar{height:17px;margin-top:4px}#duelBar .bar i{background:linear-gradient(#8ff0cf,#2f9c7c);transform-origin:right;transition:transform .12s}
-#duelBar .foe{text-align:right}#duelBar .foe .bar i{background:linear-gradient(#ff8a72,#b32342);transform-origin:left}
+#duelBar .bar{position:relative;height:17px;margin-top:4px}#duelBar .bar i{position:relative;background:linear-gradient(#8ff0cf,#2f9c7c);transform:scaleX(var(--hp,1));transform-origin:right;transition:transform .08s}
+#duelBar .bar:before,#duelBar .bar:after{content:'';position:absolute;inset:2px;transform-origin:right}#duelBar .bar:before{background:#fff3d0;transform:scaleX(var(--hp,1));transition:transform .45s ease-in .3s}#duelBar .bar:after{bottom:auto;height:5px;background:#63deff;transform:scaleX(var(--plate,0))}
+#duelBar .foe{text-align:right}#duelBar .foe .bar i{background:linear-gradient(#ff8a72,#b32342)}#duelBar .foe .bar i,#duelBar .foe .bar:before,#duelBar .foe .bar:after{transform-origin:left}
 #duelBar .pips{display:flex;gap:9px;margin-top:9px;padding:0 5px}#duelBar .foe .pips{justify-content:flex-end}
 #duelBar .pips i{width:12px;height:12px;rotate:45deg;background:#1b0d14;border:2px solid #a18063}#duelBar .pips i.won{background:#ffc25a;border-color:#ffe9ad}
 #duelBar .clock{text-align:center;min-width:92px}#duelBar .clock strong{display:block;font:clamp(28px,3.1vw,46px)/1 Georgia;color:var(--gold)}#duelBar .clock small{white-space:nowrap}
@@ -2503,7 +2504,7 @@ document.body.prepend(gl.domElement);
 const SLOT_COUNT=3, ARCHER=1, WIZARD=2, VAMPIRE=3, ROBOT=4, BUILDER=5, NINJA=6, ARROW_DAMAGE=13;
 // The knight and archer let through half of every blow. Health still runs from 0 to 100 inside,
 // and hpShown() turns it into what the player reads: 200 for these two, since each point absorbs twice as much.
-const toughness=who=>who<=1 ? .5 : 1, hpShown=(hp,who)=>Math.ceil(hp/toughness(who));
+const toughness=who=>who<=1 ? .5 : 1, hpShown=(hp,who)=>Math.ceil(hp/toughness(who)*(dueling?20:1)); // a duel counts in twentieths, so its damage reads about like the numbers on the cards
 const SWORD_REACH=4.6, ARROW_PIERCE=2; // before any art is learned
 // Playable characters, in Loadout order. A run stores its character as an archer, wizard, vampire or robot flag; no flag means the knight.
 const BASE_HAMMER={damage:19,reach:5.9,arc:140,quake:10,color:'#ffe5a1'};
@@ -3606,9 +3607,9 @@ function buildWorld(worldSeed,realm='highlands',rolling=true,tiered=rolling && w
 const events=new AbortController();
 // A duel's numbers and state. What they do is under Duel, near the end of the world.
 const DUEL={wins:3,time:90,count:3,rest:3.4,same:.2,ring:35,small:10,shrink:60,burn:8,apart:15,spare:30,
-  most:26,pool:28,flow:16,grip:1,free:3,sip:.3,swarm:4,spiders:80,jaws:14,rebuild:9,guard:.7,plate:.5,
-  power:[.0273,.051,.061,.0508,.0545,.0202,.0305]};
-const duel=dueling&&worldSeed!==7?{phase:'wait',n:0,t:0,score:[0,0],spot:null,last:-1,fell:0,spare:DUEL.spare,lost:0,seen:0,dealt:0,pool:DUEL.pool,held:0,loose:0,caught:false,shoveAt:0,liftAt:0,fury:0,ringAt:0,ouch:0,again:false,theirAgain:false,veiled:false,beatAt:0,
+  most:26,pool:28,flow:16,grip:1,free:3,jaws:14,rebuild:9,
+  power:[.0356,.0458,.0668,.0518,.0658,.0165,.0374]};
+const duel=dueling&&worldSeed!==7?{phase:'wait',n:0,t:0,score:[0,0],spot:null,last:-1,fell:0,spare:DUEL.spare,lost:0,took:0,owed:0,seen:0,dealt:0,flash:0,path:[],marks:new Map(),pains:[],pool:DUEL.pool,held:0,loose:0,caught:false,shoveAt:0,liftAt:0,fury:0,ringAt:0,ouch:0,again:false,theirAgain:false,veiled:false,beatAt:0,
   out:new Map(),crush:[],hull:new Map(),mine:new Map(),theirs:new Map(),home:[],grip:{kind:'rivalDuel',id:1,hp:100,rise:1,size:1,kx:0,kz:0,vy:0,loft:-1}}:null;
 const rivalId=()=>leader||members[0],me=()=>leader?1:0;
 const frozen=()=>!!duel&&duel.phase!=='fight',rooted=()=>!!duel&&(duel.caught||duel.phase==='wait'||duel.phase==='count'||duel.phase==='over');
@@ -6601,7 +6602,7 @@ function selfTest() {
     // It leaves its builder to hunt, and stays put once the field is clear.
     resetRun();equip(BUILDER);S.lull=1e9;S.taken['Mason Guard']=1;forgeCast('warden');const g=S.works.warden,side=P.x>0?-1:1;
     const e={id:++serial,ph:0,rot:0,size:1,kind:'rat',x:P.x+side*60,y:P.y,z:P.z,hp:1e4,rise:1,kx:0,kz:0,vy:0,flash:0,ram:0};E=[e];
-    for(let k=0;k<480;k++)advanceWorks(1/60);ok(e.hp<1e4&&hypot(g.x-P.x,g.z-P.z)>50,'will not hunt far off');
+    for(let k=0;k<660;k++)advanceWorks(1/60);ok(e.hp<1e4&&hypot(g.x-P.x,g.z-P.z)>50,'will not hunt far off');
     E=[];const from=[g.x,g.z];for(let k=0;k<120;k++)advanceWorks(1/60);ok(g.x===from[0]&&g.z===from[1],'follows its builder');
     // Its attacks: one kind at I and II, two at III, all three at IV. Each hurts, ends by itself, and grows with rank and kills.
     const foe=(x,z,hp=1e6)=>({id:++serial,ph:0,rot:0,size:1,kind:'rat',x,y:surface(x,z).h,z,hp,rise:1,kx:0,kz:0,vy:0,flash:0,ram:0});
@@ -6630,6 +6631,7 @@ function selfTest() {
       S.works.feats=[f('rampart')];gatherFields();const e=foe(P.x,P.z+r+.3);held(e,1/60);ok(hypot(e.x-P.x,e.z-P.z)>r+1,'wall lets foes in');
       const b={id:1,x:P.x,y:P.y+1,z:P.z+r,vx:0,vy:0,vz:-9,life:3};ok(featStops(b)&&!b.life,'wall lets shots in');ok(!featStops({...b,z:P.z-r,life:3}),'wall too wide');
       S.works.feats=[f('roots')];gatherFields();ok(held(foe(P.x+1,P.z),1/60),'roots do not hold');
+      for(const run of [0,13]){const o=foe(P.x+6,P.z);E=[o];S.works.feats=[f('ray',{t:.6,foe:o.id,x:o.x-2,z:o.z})];for(let k=0;k<100;k++){o.x+=run/60;advanceFeats(1/60);}ok(run?o.hp===1e6:o.hp<1e6,'sun ray against speed '+run);}
       S.works.feats=[f('storm')];gatherFields();const c={id:2,x:P.x,y:P.y+1,z:P.z,vx:0,vy:0,vz:-9,life:3};featStops(c);ok(abs(c.vx)>3&&featDrag(foe(P.x,P.z))<1,'storm does nothing');
       // A teammate's report plays out here once, and hurts nobody.
       const u={seen:{},kit:{S:{...S,builder:true,taken:{},works:freshWorks(),bow:freshBow(),star:freshStar(),blood:freshBlood(),steel:freshSteel(),umbra:freshUmbra()}}},arts=JSON.parse(JSON.stringify({taken:{},feats:[featWire(f('boulder',{t:.1,id:7})),{k:'constructor',id:8},{...f('ray'),rank:9}]}));
@@ -7132,7 +7134,7 @@ const cutAngle=(side,u)=>side*CUT.half*(2*u-1);
 // low and high are the limits on level ground. A foe hovering overhead gets no extra height, but one held up on a spike (1.25 m) does.
 const HILL=.9;
 function levelWith(e,d,low,high){
-  const slack=HILL*d;
+  const slack=HILL*d+(duel?1.2:0); // a jumping rival is harder to reach than a foe, so blows are a little more generous
   return e.y+KIND[e.kind].h>=P.y+low-slack&&e.y<=P.y+high+(e.y-surface(e.x,e.z).h<1.5?slack:0);
 }
 // How far the ground at x, z lies above or below the player, as far as a stroke can follow it.
@@ -7188,12 +7190,18 @@ function nock(a,x,y,z,angle,damage,pierce){
   a.mesh.position.set(x,y,z);
   a.mesh.rotation.set(0,angle,0);a.tail.scale.z=.001;a.mesh.visible=true;
 }
+// In a duel an arrow already aimed close to the rival leads them, or nobody who runs could ever be hit.
+function leadAim(){
+  const e=duel&&!duel.veiled&&E.find(e=>e.id===1&&e.hp>0);if(!e)return yaw+PI;
+  const t=hypot(e.x-P.x,e.z-P.z)/ARROW_SPEED,to=Math.atan2(e.x+e.vx*t-P.x,e.z+e.vz*t-P.z),now=Math.atan2(e.x-P.x,e.z-P.z)-yaw-PI;
+  return t<.8&&abs(Math.atan2(sin(now),cos(now)))<.2?to:yaw+PI;
+}
 function releaseArrows(){
-  chime('bowshot');
+  chime('bowshot');const aim=leadAim();
   for(const side of [-1,0,1]){
     const a=arrows.find(a=>!a.mesh.visible);
     if(!a)break;
-    nock(a,P.x,P.y+(P.slide?.84:1.55),P.z,yaw+PI+side*SPREAD,ARROW_DAMAGE,arrowPierce());
+    nock(a,P.x,P.y+(P.slide?.84:1.55),P.z,aim+side*SPREAD,ARROW_DAMAGE,arrowPierce());
   }
 }
 function flyArrows(dt){
@@ -7816,6 +7824,7 @@ function thickest(q,reach,recent){
   }
   return best;
 }
+const towed=()=>puppet&&!!duel; // glideDuel() already moved it, so it must not move itself as well
 function advanceHunt(dt){
   const s=S.steel,q=s.hunt,o=discus.hound;
   if(!q)return;
@@ -7831,7 +7840,7 @@ function advanceHunt(dt){
       q.scan=.12;if(mark){g.x=mark.x;g.z=mark.z;}else q.goal=thickest(q,h.field*w.field,o.recent);
     }
     const goal=home?P:q.goal||{x:P.x+sin(q.t*2)*8,z:P.z+cos(q.t*2)*8};
-    const dx=goal.x-q.x,dz=goal.z-q.z,want=Math.atan2(dx,dz)-q.aim,speed=w.speed+(home?8:0),turn=speed/(home?1.4:3)*step;
+    const dx=goal.x-q.x,dz=goal.z-q.z,want=Math.atan2(dx,dz)-q.aim,speed=towed()?0:w.speed+(home?8:0),turn=speed/(home?1.4:3)*step;
     q.aim+=clamp(Math.atan2(sin(want),cos(want)),-turn,turn);
     q.x=clamp(q.x+sin(q.aim)*speed*step,-EDGE,EDGE);q.z=clamp(q.z+cos(q.aim)*speed*step,-EDGE,EDGE);
     // It looks ahead, so it rises over walls and hills before it meets them.
@@ -7869,7 +7878,7 @@ function advanceBrood(dt){
   if(q){
     const w=BROOD[q.rank];q.t+=dt;
     if(!q.heard){q.heard=1;chime('brood',q.rank,heard(P));}
-    const many=duel?DUEL.spiders:w.count;
+    const many=w.count;
     while(q.next<many&&q.t>=HATCH+q.next/many*HATCH_SPAN){const i=q.next++,a=i*2.39996,d=1.3+(2.8+q.rank*.8)*Math.sqrt(i/w.count);hatch(q.rank,q.x+sin(a)*d,q.z+cos(a)*d,i);}
     if(q.next>=many&&q.t>KNEEL+.3)s.brood=null;
   }
@@ -10073,7 +10082,7 @@ function forgeCast(k){
   if(!rank)return;
   if(k==='armor'){
     if(!w.armor&&S.t>=w.nextArmor){
-      w.armor={id,rank,hp:FORGEPLATE[rank].hp*toughness(BUILDER)*(duel?DUEL.plate:1)};
+      w.armor={id,rank,hp:FORGEPLATE[rank].hp*toughness(BUILDER)};
       chime('forgeBuild');
     }
     return;
@@ -10198,6 +10207,8 @@ const FEAT={
   storm:{len:[5,5,5.5,7],hold:0,dmg:[14,14,18,24],r:[7,7,7.4,9]},
   obelisk:{len:2.7,hold:.8,dmg:820,r:4.8}
 };
+// The player asked for a quarter less speed than the 19 and 12 they had. RAY_CHASE is how fast the sun ray's spot crawls after its target, against the 13 a player runs.
+const GOLEM_RUN=14.25,GOLEM_WALK=9,RAY_CHASE=8.5,RAY_WIDE=1.1;
 const golemSkin=g=>Object.hasOwn(FEATS,g.skin)?g.skin:g.stone?'stone':'earth';
 const golemFeats=g=>FEATS[golemSkin(g)].slice(0,[0,1,1,2,3][g.rank]);
 const golemEnd=g=>golemFeats(g).find(k=>FEAT[k].last);
@@ -10405,9 +10416,10 @@ const FEATRUN={
     let e=E.find(e=>e.id===f.foe&&e.hp>0);
     if(!e||hypot(e.x-f.gx,e.z-f.gz)>s.r+4){e=toughest(f.gx,f.gz,s.r);f.foe=e?.id||0;f.heat=0;}
     if(!e)return;
-    // It burns hotter the longer it stays on one foe.
-    f.x=e.x;f.z=e.z;f.heat=(f.heat||0)+dt;f.tick=(f.tick||0)-dt;
-    if(f.tick<=0){f.tick=.15;featHit(f,e,s.dmg*(1+min(1.5,f.heat*.75)),0,1,0);}
+    // The burning spot crawls after its target and never locks on, so whoever keeps running stays ahead of it. It burns hotter the longer it stays on.
+    const dx=e.x-f.x,dz=e.z-f.z,d=hypot(dx,dz),k=min(1,RAY_CHASE*dt/(d||1));f.x+=dx*k;f.z+=dz*k;
+    const on=foesBy(f.x,f.z,RAY_WIDE);f.heat=on.includes(e)?(f.heat||0)+dt:max(0,(f.heat||0)-2*dt);f.tick=(f.tick||0)-dt;
+    if(f.tick<=0&&on.length){f.tick=.15;for(const o of on)featHit(f,o,s.dmg*(1+min(1.5,f.heat*.75)),0,1,0);}
   },
   storm(f,s,was){
     if(was(.1))chime('golemStorm',1,heard({x:f.gx,z:f.gz}));
@@ -10608,6 +10620,7 @@ function advanceWorks(dt){
     if(g.t<BUILD&&floor(g.t/.1)>n)chime('forgeSnap');
     if(g.t>=BUILD&&g.t-dt<BUILD)chime('forgeBuild');
     if(puppet&&g.act)g.at=(g.at||0)+dt;
+    if(puppet&&g.to){const k=1-Math.exp(-14*dt);g.x+=(g.to.x-g.x)*k;g.z+=(g.to.z-g.z)*k;g.rot=swing(g.rot,g.to.rot,k);}
     const last=golemEnd(g);
     if(g.t>=BUILD+a.life&&last&&g.act!==last&&!puppet){const c=crowdBy(g.x,g.z,FEAT[last].r,4);startFeat(g,last,{x:g.x,z:g.z,rot:c?Math.atan2(c.x-g.x,c.z-g.z):g.rot});}
     if(g.t>=golemLife(g)){w.warden=null;w.nextWarden=S.t+a.cd;if(puppet)chime('golemFall');else mourn('golem',masonColors[g.skin]||masonColors.earth);}
@@ -10622,7 +10635,8 @@ function advanceWorks(dt){
       }
       const x=near?near.x-g.x:0,z=near?near.z-g.z:0,d=hypot(x,z);
       if(d>.1)g.rot=Math.atan2(x,z);
-      const step=min(max(0,d-1.2),dt*(d>a.radius?19:12)); // foes run too, so it sprints until its slam reaches them
+      g.pace=(g.pace||0)+((d<1.3?0:d>a.radius?GOLEM_RUN:GOLEM_WALK)-(g.pace||0))*(1-Math.exp(-9*dt));
+      const step=min(max(0,d-1.2),dt*g.pace);
       if(d){g.x=clamp(g.x+step*x/d,-EDGE,EDGE);g.z=clamp(g.z+step*z/d,-EDGE,EDGE);}
       if(near&&d<=a.radius&&!g.beat){
         g.beat=.86;g.sx=g.x;g.sz=g.z;
@@ -10917,7 +10931,9 @@ function forgeShop(model){
   const guard=group(root),hulk={},bones=[0,1,2,3,4].map(()=>new T.Matrix4()),clay=new T.MeshStandardMaterial({flatShading:true}),shine=new T.MeshBasicMaterial({toneMapped:false});
   const spot=new T.Vector3(),pile=new T.Vector3(),spin=new T.Quaternion(),fit=new T.Quaternion(),bulk=new T.Vector3(),euler=new T.Euler(),cast=new T.Matrix4(),spun=new T.Matrix4(),hips=new T.Matrix4();
   let wasX=0,wasZ=0,movedAt=0,drawnAt=0,pace=0;
+  function turnGolem(g){guard.rotation.y=g.t<drawnAt||g.t<.1?g.rot:swing(guard.rotation.y,g.rot,1-Math.exp(-13*(g.t-drawnAt)));}
   function drawGolem(g,skin){
+    const hot=.65*clamp(1-(S.t-(g.struck??-9))/.16,0,1);
     // It strides only while it covers ground.
     if(g.t<drawnAt)movedAt=pace=0;
     if(g.x!==wasX||g.z!==wasZ){wasX=g.x;wasZ=g.z;movedAt=g.t;}
@@ -10963,6 +10979,7 @@ function forgeShop(model){
           cast.compose(pile,fit,bulk);tint.lerp(flash,.65*press);
         }
       }
+      if(hot)tint.lerp(flash,hot);
       m.setMatrixAt(m.count,cast);m.setColorAt(m.count++,tint);
     });
     for(const m of Object.values(hulk))if(m.count)m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;
@@ -11106,7 +11123,7 @@ function forgeShop(model){
         gl_FragColor=vec4(c*(.16+veil*(.46+folds*.43)+pulse),strength*smoothstep(-.12,.16,v.y));
       }`
   })));
-  return {tremor:forgeTremor(root),flyDrones,droneRing:band(),droneCharge:band(),filings,armor,meteors,fire,mote,beacon,aurora,seal:band(),shock:band(),charge:band(),pool:band(14),cross:band(),j,root,sunburst,flames,flare,guard,drawGolem,put:bit,link,clearBits,showBits,marks,sweep,rocket,hull,tail,crown,burst,debris,throwParts,hand:new T.Vector3(),arc:band(),rim:band(),slam:band(),target:band(),blast:band()};
+  return {turnGolem,tremor:forgeTremor(root),flyDrones,droneRing:band(),droneCharge:band(),filings,armor,meteors,fire,mote,beacon,aurora,seal:band(),shock:band(),charge:band(),pool:band(14),cross:band(),j,root,sunburst,flames,flare,guard,drawGolem,put:bit,link,clearBits,showBits,marks,sweep,rocket,hull,tail,crown,burst,debris,throwParts,hand:new T.Vector3(),arc:band(),rim:band(),slam:band(),target:band(),blast:band()};
 }
 const GOLEM_FIT=.5, GOLEM_MOST=420, GOLEM_BITS=520; // seconds each block takes to fit, and the most of one shape
 let workshop=forgeShop(builder);
@@ -11531,7 +11548,7 @@ function drawFeats(f){
       for(let i=0;i<12;i++){const a=i*PI/6+t*1.5,d=R*1.22;put('cone',i%2?GOLD:0xffe8a0,x+cos(rot)*sin(a)*d,y+cos(a)*d,z-sin(rot)*sin(a)*d,R*.22,R*.55,R*.18,0,rot,-a,i%2);}
       if(t<.55){for(let i=0;i<10;i++){const v=(i*.37+t*2.4)%1,a=i*2.4,d=(1-v)*2.6*size;put('gem',0xffe08a,x+sin(a)*d,y+cos(a*1.7)*d,z+cos(a)*d,.2*v,.32*v,.2*v,0,a,0,1);}}
       else if(q.foe&&up>.2){
-        const e=E.find(e=>e.id===q.foe),ty=(e?e.y+KIND[e.kind].h*.5:landY(q.x,q.z)+.6),heat=min(1,(q.heat||0)/2),k=(.24+.05*q.rank+.34*heat)*up*(1+.12*sin(t*50));
+        const e=E.find(e=>e.id===q.foe),ty=e&&hypot(e.x-q.x,e.z-q.z)<RAY_WIDE+KIND[e.kind].r?e.y+KIND[e.kind].h*.5:landY(q.x,q.z)+.15,heat=min(1,(q.heat||0)/2),k=(.24+.05*q.rank+.34*heat)*up*(1+.12*sin(t*50));
         link('log',0xfffbe0,x,y,z,q.x,ty,q.z,k*.55,1);link('log',0xffb52e,x,y,z,q.x,ty,q.z,k*1.5,2);
         put('rock',0xfff3b8,q.x,ty,q.z,k*2.4,k*2.4,k*2.4,t*9,t*7,0,1);
         for(let i=0;i<12;i++){const v=(i*.31+t*3.3)%1,a=i*2.4+floor(t*3.3+i*.31),d=v*(1.4+heat*1.2);put('gem',i%2?0xffc23e:0xff7a24,q.x+sin(a)*d,ty+v*1.6-v*v*1.9,q.z+cos(a)*d,.24*(1-v),.4*(1-v),.24*(1-v),v*8,a,0,1);}
@@ -11660,7 +11677,7 @@ function drawWorks(){
   }
   if(g){
     const a=WARDEN[g.rank],built=smooth(g.t/BUILD),skin=golemSkin(g);
-    f.guard.visible=true;f.guard.position.set(g.x,surface(g.x,g.z).h,g.z);f.guard.rotation.y=g.rot;
+    f.guard.visible=true;f.guard.position.set(g.x,surface(g.x,g.z).h,g.z);f.turnGolem(g);
     f.guard.scale.setScalar(golemSize(g)*(golemEnd(g)?1:min(1,max(0,(golemLife(g)-g.t)*3))));
     f.drawGolem(g,skin);
     if(building){
@@ -15953,9 +15970,10 @@ function advanceDrake(dt){
 }
 const drakeAt=V3();
 function flyDrake(q,o,k,w,h,age,home){
-  const pts=spineOf(k,o),x0=o.x,y0=o.y,z0=o.z;
+  const pts=spineOf(k,o),tow=towed(),{x:x0,y:y0,z:z0}=tow&&o.was||o;o.was=tow?{x:o.x,y:o.y,z:o.z}:undefined;
   if(o.sunk){o.sunk+=w.speed*1.3*h;return;}
-  if(q.fin){ // both wind up around one another and fall as one
+  if(tow){if(q.fin?q.fin.t>=TWIST:home&&o.y<landY(o.x,o.z)-2.2)o.sunk=.01;}
+  else if(q.fin){ // both wind up around one another and fall as one
     const t=q.fin.t/TWIST,a=q.fin.t*7.5+k*PI,r=4.6*(1-.75*t),y=q.fin.y+(t<.68?2+11*smooth(t/.68):14.5*(1-((t-.68)/.32)**2)-1.5),near=1-Math.exp(-(t<.68?3+13*t:45)*h);
     o.x+=(q.fin.x+sin(a)*r-o.x)*near;o.z+=(q.fin.z+cos(a)*r-o.z)*near;o.y+=(y-o.y)*near;
     if(q.fin.t>=TWIST)o.sunk=.01;
@@ -15978,7 +15996,8 @@ function flyDrake(q,o,k,w,h,age,home){
     const v=w.speed*(age<.42?.45:1)*h;o.x=clamp(o.x+sin(o.aim)*v,-EDGE,EDGE);o.z=clamp(o.z+cos(o.aim)*v,-EDGE,EDGE);
   }
   const dx=o.x-x0,dy=o.y-y0,dz=o.z-z0,flat=hypot(dx,dz);
-  o.run+=hypot(flat,dy);if(q.fin&&flat>.001)o.aim=Math.atan2(dx,dz);
+  if(tow&&!flat&&!dy)return;
+  o.run+=hypot(flat,dy);if(q.fin&&!tow&&flat>.001)o.aim=Math.atan2(dx,dz);
   o.pitch+=(Math.atan2(dy,flat||.01)-o.pitch)*(1-Math.exp(-14*h));
   const last=pts[0];if(!last||hypot(last[0]-o.x,last[1]-o.y,last[2]-o.z)>=.4){pts.unshift([o.x,o.y,o.z]);if(pts.length>70)pts.length=70;}
 }
@@ -16788,7 +16807,7 @@ function advanceStars(dt){
 // ---------- Blood arts in play ----------
 function drink(n){
   if(!n||puppet||S.down)return;
-  S.hp=min(S.hpMax,S.hp+n*(duel?DUEL.sip:1));
+  S.hp=min(S.hpMax,S.hp+n);
   if(inRun&&leader&&!duel)send(leader,{type:'heal',v:n}); // the leader keeps everyone's health
 }
 function advanceGashes(dt){
@@ -17039,7 +17058,7 @@ function advanceSwarm(dt){
       b.trail.push({x:P.x,y:surface(P.x,P.z).h,z:P.z,age:0,rank:s.rank});
       if(w.loop&&!puppet)closeLoop(w);
     }
-    if(s.t>=(duel?DUEL.swarm:w.time))endSwarm();
+    if(s.t>=w.time)endSwarm();
   }
   if(!b.trail.length)return;
   const w=FLOCK[b.trail[0].rank],owner=runsSwarm();
@@ -17147,7 +17166,7 @@ function drawHud(dt) {
   } else chart.classList.remove('expanded');
   const cv = ink.canvas; if (cv.width !== innerWidth || cv.height !== innerHeight) { cv.width = innerWidth; cv.height = innerHeight; }
   ink.clearRect(0, 0, cv.width, cv.height); ink.font = 'bold 20px Georgia'; ink.textAlign = 'center'; ink.lineWidth = 4; ink.strokeStyle = '#140b18'; ink.fillStyle = '#ffe3b0';
-  for (const n of nums) { ev.set(n.x, n.y, n.z).project(cam); if (ev.z > 1) continue; const x = (ev.x+1)/2*cv.width, y = (1-ev.y)/2*cv.height; ink.globalAlpha = min(1, n.t*3); ink.fillStyle = n.cruel ? '#ff9a4a' : '#ffe3b0'; ink.strokeText(n.n, x, y); ink.fillText(n.n, x, y); } ink.globalAlpha = 1;
+  for (const n of nums) { ev.set(n.x, n.y, n.z).project(cam); if (ev.z > 1) continue; const x = (ev.x+1)/2*cv.width, y = (1-ev.y)/2*cv.height; ink.globalAlpha = min(1, n.t*3); ink.fillStyle = n.hue || (n.cruel ? '#ff9a4a' : '#ffe3b0'); if (n.size) ink.font = 'bold '+round(n.size)+'px Georgia'; ink.strokeText(n.n, x, y); ink.fillText(n.n, x, y); } ink.globalAlpha = 1;
   // Mark downed teammates through walls, and pin them to the screen edge when out of view.
   if(playing&&!duel)for(const [id,p] of positions){
     const v=vital(id);if(!v.down)continue;
@@ -17601,13 +17620,17 @@ function follow(old,list,at,make){
   });
 }
 const swing=(a,b,k)=>a+Math.atan2(sin(b-a),cos(b-a))*k;
-function glide(dt){
-  const now=performance.now(),want=now-stream.base-stream.gap-stream.late-10,gone=now-stream.drawn;
+function rewind(pull=1){
+  const now=duel?frameAt:performance.now(),want=now-stream.base-stream.gap-stream.late-10,gone=now-stream.drawn;
   stream.drawn=now;
-  if(!Number.isFinite(want))return;
+  if(!Number.isFinite(want))return false;
   stream.head+=gone;
   const off=want-stream.head;
-  stream.head=abs(off)>500?want:stream.head+clamp(off,-gone*.2,gone*.2); // drift by at most a fifth of real speed
+  stream.head=abs(off)>500?want:stream.head+clamp(off*pull,-gone*.2,gone*.2); // drift by at most a fifth of real speed
+  return true;
+}
+function glide(dt){
+  if(!rewind())return;
   for(const list of [E,gems,bolts])for(const o of list){
     const path=o.path;if(!path)continue;
     while(path.length>1&&path[1].at<=stream.head)path.shift();
@@ -17691,18 +17714,18 @@ function heed(u,p){
   const a=p.arts,s=u.kit.S;
   if(!a||typeof a!=='object')return;
   for(const {name} of artsFor(heroOf(s))){const n=a.taken?.[name];s.taken[name]=Number.isInteger(n)?clamp(n,0,4):0;}
-  s.works.armor=s.builder&&sound(a.armor?.id)&&FORGEPLATE[a.armor?.rank]?a.armor:null;
+  s.works.armor=s.builder&&sound(a.armor?.id)&&FORGEPLATE[a.armor?.rank]?{...a.armor,id:u.seen.plate===a.armor.id?u.seen.plateAt:(u.seen.plate=a.armor.id,u.seen.plateAt=S.t+1)}:null; // it goes on by this screen's clock
   s.hostStart=sound(a.hostStart)?a.hostStart:0;s.star.sun=sound(a.sun)?a.sun:0;
   if(s.orbit==null&&sound(a.orbit))s.orbit=a.orbit;
   for(const [kind,parts] of Object.entries(ACTS)){
     const v=a[kind],home=kind in s.bow?s.bow:kind in s.star?s.star:kind in s.blood?s.blood:kind in s.steel?s.steel:kind in s.umbra?s.umbra:kind in s.works?s.works:s;
     if(!v){home[kind]=null;continue;}
     if(kind==='giant'&&s.star.giant&&s.star.giant.id===v.id&&parts.every(k=>sound(v[k]))){ // it wanders, so keep following the owner's reports
-      const g=s.star.giant;g.to={x:v.x,z:v.z,rot:v.rot};
+      const g=s.star.giant;if(!duel||!g.to)g.to={x:v.x,z:v.z,rot:v.rot};
       if(v.n!==g.n&&BLOWS[v.act]){g.n=v.n;g.act=v.act;g.at=min(v.at,BLOWS[v.act].hit-.01);}
       if(COLOSSUS[g.rank].time<v.t)g.t=max(g.t,COLOSSUS[g.rank].time-.01);
     }
-    if(kind==='warden'&&home.warden?.id===v.id&&parts.every(k=>sound(v[k]))&&v.rank===home.warden.rank){Object.assign(home.warden,v);continue;}
+    if(kind==='warden'&&home.warden?.id===v.id&&parts.every(k=>sound(v[k]))&&v.rank===home.warden.rank){if(!duel){const {x,z,rot,...rest}=v;Object.assign(home.warden,rest,{to:{x,z,rot}});}continue;} // glideDuel() moves it in a duel
     if(kind==='rocket'&&home.rocket?.id===v.id&&parts.every(k=>sound(v[k]))){Object.assign(home.rocket,{x:v.x,y:v.y,z:v.z});continue;} // it aims again as it launches
     if(kind==='smoke'&&home.smoke?.id===v.id&&sound(v.t)&&v.t>=SMOKE[home.smoke.rank].time)home.smoke.t=max(home.smoke.t,v.t); // he left it early
     if(!sound(v.id)||u.seen[kind]===v.id||!parts.every(k=>sound(v[k]))||parts[0]==='rank'&&!WHIRL[v.rank])continue;
@@ -17715,7 +17738,7 @@ function heed(u,p){
   }
   if(s.builder)for(const f of Array.isArray(a.feats)?a.feats.slice(0,8):[]){ // a golem's attacks play out here from the moment they start
     if(!featOK(f))continue;
-    const known=s.works.feats.find(o=>o.id===f.id);if(known){if(sound(f.foe))known.foe=f.foe;continue;}
+    const known=s.works.feats.find(o=>o.id===f.id);if(known){if(sound(f.foe))known.foe=f.foe;if(f.k==='ray'){known.x+=(f.x-known.x)*.3;known.z+=(f.z-known.z)*.3;}continue;}
     if((u.seen.feats||=[]).includes(f.id))continue;
     u.seen.feats.push(f.id);if(u.seen.feats.length>40)u.seen.feats.shift();
     s.works.feats.push({k:f.k,id:f.id,t:clamp(f.t,0,.3),rank:f.rank,power:f.power,skin:Object.hasOwn(FEATS,f.skin)?f.skin:'earth',x:f.x,z:f.z,rot:f.rot,gx:f.gx,gz:f.gz,foe:sound(f.foe)?f.foe:0,hits:[]});if(s.works.feats.length>8)s.works.feats.shift();
@@ -17725,7 +17748,7 @@ function heed(u,p){
   else{
     const {id,rank,x,y,z,vx,vy,vz,yaw,life,ground}=p.double,to={x,y,z,yaw};
     if(s.bow.double?.id!==id)s.bow.double={id,x,y,z,yaw,guard:0,shot:null,recover:0,bow:freshBow()};
-    const d=Object.assign(s.bow.double,{rank,vx,vy,vz,life,ground:ground!==false,slide:false,to});
+    const d=Object.assign(s.bow.double,{rank,vx,vy,vz,life,ground:ground!==false,slide:false,to:duel&&s.bow.double.to||to});
     for(const kind of ['shot','rain','requiem']){
       const v=p.double[kind],box=kind==='shot'?d:d.bow,mark='double '+kind;
       if(!v){box[kind]=null;continue;}
@@ -17951,7 +17974,8 @@ const doubleReport=d=>d?{id:d.id,rank:d.rank,x:d.x,y:d.y,z:d.z,vx:d.vx,vy:d.vy,v
 function syncParty(force=false){
   const now=performance.now();
   if(!force&&now<reportAt)return;
-  reportAt=now+70;
+  if(duel&&!force&&backlog(rivalId())>20000)return;
+  reportAt=now+(duel?rivalId()===partner?0:24:70); // a duel needs every movement, and side by side it costs nothing
   const a=S.cut,b=S.shot;
   const p={id:code,x:P.x,y:P.y,z:P.z,angle:Math.atan2(2*(hero.quaternion.w*hero.quaternion.y+hero.quaternion.x*hero.quaternion.z),1-2*(hero.quaternion.y**2+hero.quaternion.x**2)),yaw,vx:P.vx,vy:P.vy,vz:P.vz,ground:P.ground,slide:P.slide,archer:S.archer,wizard:S.wizard,vampire:S.vampire,builder:S.builder,robot:S.robot,ninja:S.ninja,
     lvl:S.lvl,halt:second&&!playing&&!choosing&&!waiting,picking:choosing||S.owed>0,spin:untouchable()||!!leader&&S.safe>0,oath:charging(),
@@ -17998,7 +18022,7 @@ function holdParty(){
   if($('pickt').textContent!==text)$('pickt').textContent=text;
 }
 function drawParty(dt){
-  if(duel)beatDuel(dt);
+  if(duel){beatDuel(dt);glideDuel();}
   else{if(leader)glide(dt);syncParty();announce();holdParty();heedPartner();}
   if($('cheats').open&&(choosing||waiting||S.over))$('cheats').close();
   const group=[...positions.values()];
@@ -18007,16 +18031,16 @@ function drawParty(dt){
     const model=companion(i,p?heroOf(p):0),u=mates[i]||=forgeMate(i);
     model.visible=!!p&&!duel?.veiled;if(!p){stowMate(u);continue;}
     const target=qv.set(p.x,p.y-(p.ground===false?0:wade(p.x,p.z,p.y)),p.z);
-    model.position.lerp(target,model.position.distanceTo(target)>5?1:1-Math.exp(-dt*22));
+    model.position.lerp(target,duel||model.position.distanceTo(target)>5?1:1-Math.exp(-dt*22));
     if(playing&&!hostPaused||S.over==='dead')drawMate(u,p,dt);
   }
 }
 
 const nrm = V3(), qa = new T.Quaternion(), qb = new T.Quaternion(), qv = V3(), camAt = V3(P.x, P.y+1.7, P.z);
-let bossRoom=0;
+let bossRoom=0,frameTime=0,frameAt=performance.now(),movedAt=frameAt; // the length and start of this frame, and the moment the last step reached
 let heading = yaw+PI, boom = 8, clock = 0, last = performance.now();
 function update(dt) {
-  clock += dt;
+  clock += dt; frameTime = dt; movedAt = frameAt; frameAt = performance.now();
   const down=S.over==='dead'&&screen==='battle';
   if(inRun){drawParty(dt);if(hostPaused&&(leader||duel)&&!down)return;}
   if (!playing && !down && !$('menu').classList.contains('intro')) return;
@@ -18149,28 +18173,55 @@ function update(dt) {
 // `home` is the same list for this player's own side, so the rival's arts, played out here as a puppet, have something to aim at.
 // Ids are the same on both screens. power turns an art's damage into health out of 100, for each hero in the order of HEROES.
 // What stands in for each thing. hp is on the rival's scale of 100.
-const STANDIN={rival:{r:.5,h:1.9,hp:100},golem:{r:1.3,h:4,hp:55,sound:'hitstone'},giant:{r:1.9,h:9,hp:65,sound:'hitstone'},double:{r:.5,h:1.9,hp:30},halo:{r:1.2,h:2,hp:28,sound:'hitsteel'},
-  dragon:{r:1.2,h:3.6,hp:32},rocket:{r:.9,h:3,hp:22,sound:'hitsteel'},wall:{r:2.4,h:3.4,hp:40,sound:'hitstone'},drone:{r:.7,h:7.85,hp:10,sound:'hitsteel'},archer:{r:.5,h:1.9,hp:12},
-  sentinel:{r:.45,h:5.7,hp:12,sound:'hitsteel'},blade:{r:.35,h:1.25,hp:9,sound:'hitsteel'},robospider:{r:.35,h:.7,hp:1,sound:'hitsteel'}};
+const STANDIN={rival:{r:.7,h:1.9,hp:100},golem:{r:1.3,h:4,hp:55,sound:'hitstone'},giant:{r:1.9,h:9,hp:65,sound:'hitstone'},double:{r:.7,h:1.9,hp:30},halo:{r:2,h:3.2,hp:28,sound:'hitsteel'},
+  dragon:{r:2.2,h:7.5,hp:32},rocket:{r:.9,h:3,hp:22,sound:'hitsteel'},wall:{r:2.4,h:3.4,hp:40,sound:'hitstone'},drone:{r:1.4,h:7.85,hp:10,sound:'hitsteel'},archer:{r:.7,h:3,hp:12},
+  sentinel:{r:1,h:5.7,hp:12,sound:'hitsteel'},blade:{r:.6,h:2.4,hp:9,sound:'hitsteel'},robospider:{r:.35,h:.7,hp:1,sound:'hitsteel'}};
 for(const [k,v] of Object.entries(STANDIN))Object.defineProperty(KIND,k+'Duel',{value:{name:k,mass:1,spd:7,xp:0,...v}}); // hidden from lists of foes
 function onRival(run){const u=mates[0];if(!u?.id)return;const t=S.t;asMate(u,()=>{S.t=t;run();});}
+// Summons that wander. Where they are comes from their owner, or each screen would see them somewhere else.
+const roamers=s=>[[2,s.works.warden],[3,s.star.giant],[4,s.bow.double],[5,s.steel.hunt],[6,s.umbra.drake?.heads?.[0]],[7,s.umbra.drake?.heads?.[1]]].filter(o=>o[1]);
+// The rival and their summons, drawn a few hundredths of a second in the past, so there is always a next report to slide toward.
+function glideDuel(){
+  const d=duel,p=positions.get(rivalId()),path=d.path;if(!rewind(.04)||!p||!path.length)return;
+  while(path.length>1&&path[1].at<=stream.head)path.shift();
+  const a=path[0],b=path[1]||a,far=hypot(b.x-a.x,b.z-a.z)>7,k=b===a||far?0:clamp((stream.head-a.at)/(b.at-a.at),0,1),mix=(u,v)=>u+(v-u)*k;
+  const late=b===a?clamp((stream.head-a.at)/1000,0,.1):0; // a report is missing, so carry on the same way for a moment
+  for(const f of ['x','y','z'])p[f]=mix(a[f],b[f])+(a['v'+f]||0)*late*(f==='y'?0:1);
+  for(const f of ['vx','vy','vz'])if(sound(a[f])&&sound(b[f]))p[f]=mix(a[f],b[f]);
+  p.angle=swing(a.angle,b.angle,k);p.yaw=swing(a.yaw,b.yaw,k);
+  const s=mates[0]?.id===p.id&&mates[0].kit.S;if(!s)return;
+  for(const [id,o] of roamers(s)){
+    if(o.sunk)continue;
+    if(id===2){
+      const u=a.golem,v=b.golem?.id===u?.id?b.golem:u;if(!u||u.id!==o.id)continue;
+      const beat=v.beat>u.beat+.01?u.beat:mix(u.beat,v.beat),at=v.act===u.act&&(v.at||0)>=(u.at||0)?mix(u.at||0,v.at||0):u.at||0;
+      Object.assign(o,{x:mix(u.x,v.x),z:mix(u.z,v.z),rot:swing(u.rot,v.rot,k),t:mix(u.t,v.t),beat,at,act:u.act,sx:u.sx,sz:u.sz});continue;
+    }
+    const u=a.way.get(id),v=b.way.get(id)||u;if(!u||hypot(v[1]-u[1],v[3]-u[3])>12)continue;
+    const x=mix(u[1],v[1]),y=mix(u[2],v[2]),z=mix(u[3],v[3]),turn=swing(u[4],v[4],k);
+    if(id===3)o.to={x,z,rot:turn};else if(id===4)o.to={x,y,z,yaw:turn};else o.aim=turn;
+    o.x=x;o.z=z;if(id!==3)o.y=y;
+  }
+}
 // Everything on one side that can be hit: the player, then whatever they have summoned. Reads the globals, so it also works inside asMate().
 function muster(){
   if(S.down)return [];
   const list=[],add=(id,kind,x,y,z,of=0)=>list.push({id,kind:kind+'Duel',x,y,z,of});
   const w=S.works,g=S.star.giant,b=S.bow.double,q=S.steel.hunt,k=S.umbra.drake,r=w.rocket;
+  // Whatever flies can be struck from right below, so its stand-in is a column that starts at the ground.
+  const air=(id,kind,x,y,z,of)=>add(id,kind,x,min(y,landY(x,z)),z,of);
   add(1,'rival',P.x,P.y,P.z);
   if(w.warden)add(2,'golem',w.warden.x,surface(w.warden.x,w.warden.z).h,w.warden.z,w.warden.id);
   if(g&&g.t>GIANT.rise*.5&&g.t<COLOSSUS[g.rank].time)add(3,'giant',g.x,g.y,g.z,g.id);
   if(b)add(4,'double',b.x,b.y,b.z,b.id);
-  if(q&&q.t>.2)add(5,'halo',q.x,q.y-1,q.z,q.id);
-  k?.heads?.forEach((o,i)=>{if(!o.sunk)add(6+i,'dragon',o.x,o.y-2,o.z,k.id);});
+  if(q&&q.t>.2)air(5,'halo',q.x,q.y-1,q.z,q.id);
+  k?.heads?.forEach((o,i)=>{if(!o.sunk)air(6+i,'dragon',o.x,o.y-2,o.z,k.id);});
   if(r&&r.t<ASSEMBLE)add(8,'rocket',r.ox,r.oy,r.oz,r.id);
   for(const f of w.feats)if(f.k==='rampart'&&wallRing(f).up>.5)add(9,'wall',f.x+sin(f.rot)*wallRing(f).r,landY(f.x,f.z),f.z+cos(f.rot)*wallRing(f).r,f.id);
-  w.drones.forEach((d,i)=>{if(d.t>=DRONE_BUILD)add(10+i,'drone',d.x,d.y-4.4,d.z);});
-  if(S.archer)phantoms.forEach((o,i)=>{if(o.model.visible)add(14+i,'archer',o.model.position.x,o.model.position.y,o.model.position.z);});
-  sentries.forEach((o,i)=>{if(o.mount.visible)add(16+i,'sentinel',o.mount.position.x,o.mount.position.y-3.2,o.mount.position.z);});
-  spirits.forEach((o,i)=>{const m=o.copies[0];if(m.visible)add(20+i,'blade',m.position.x,m.position.y-.7,m.position.z);});
+  w.drones.forEach((d,i)=>{if(d.t>=DRONE_BUILD)air(10+i,'drone',d.x,d.y-4.4,d.z);});
+  if(S.archer)phantoms.forEach((o,i)=>{if(o.model.visible)air(14+i,'archer',o.model.position.x,o.model.position.y,o.model.position.z);});
+  sentries.forEach((o,i)=>{if(o.mount.visible)air(16+i,'sentinel',o.mount.position.x,o.mount.position.y-3.2,o.mount.position.z);});
+  spirits.forEach((o,i)=>{const m=o.copies[0];if(m.visible)air(20+i,'blade',m.position.x,m.position.y-.7,m.position.z);});
   for(const s of S.steel.spiders)if(s.t>.35&&!s.out&&!s.gone)add(100+s.n,'robospider',s.x,s.y,s.z);
   return list;
 }
@@ -18204,10 +18255,31 @@ const felledNow=id=>!!duel&&S.felled?.[id]>S.t; // an archer, sentinel or blade 
 // One of this player's blows landed on a stand-in.
 function strike(e,dmg,fx,fz,push,up){
   const d=duel;if(d.phase!=='fight'||S.down)return;
+  if(dmg){const all=fields;fields=all.filter(f=>!f.by);dmg*=(HOUR[hourAt(e)?.rank]?.weak||1)*soakedBy(e);fields=all;} // his own stopped hour and rain, not the rival's
   const n=DUEL.most*(1-Math.exp(-dmg*DUEL.power[heroOf(S)]/DUEL.most)),l=hypot(fx,fz)||1,o=d.out.get(e.id)||[e.id,0,0,0,0,0];
   o[1]+=n;o[2]=fx/l;o[3]=fz/l;o[4]=max(o[4],push||0);o[5]=max(o[5],up||0);d.out.set(e.id,o);
-  e.flash=.1;chime(KIND[e.kind].sound||'hitsoft',1,heard(e));
+  if(dmg)connect(e,n,fx/l,fz/l);
   if(e.id>=100){e.hp=0;d.crush.push(e.id);feed(.2,e);}else feed(n,e);
+}
+// A blow that lands must be seen and heard at once: sparks where it struck, a white flash, a mark over the target and its number.
+// The rival's own screen reports what got through, so their number comes from there. An untouchable rival rings like a shield instead.
+function connect(e,n,fx,fz){
+  const d=duel,K=KIND[e.kind],safe=e.id===1&&positions.get(rivalId())?.spin,m=d.marks.get(e.id);
+  chime(safe?'block':K.sound||'hitsoft',1,heard(e));
+  d.marks.set(e.id,{e,t:S.t,safe,big:max(n,m&&S.t-m.t<.2?m.big:0)});
+  if(safe){if(!nums.some(o=>o.n==='Immune'))nums.push({x:e.x,y:e.y+2.3,z:e.z,n:'Immune',t:.6,size:18,hue:'#cfd8e6'});}
+  else if(e.id===1)d.flash=1;
+  else{if(e.id===2){const g=mates[0]?.kit.S?.works.warden;if(g)g.struck=S.t;}if(e.id<100)tally1(e,n);}
+  if(S.t<(e.sparkAt||0))return;e.sparkAt=S.t+.07;
+  const x=e.x-fx*K.r*.8,z=e.z-fz*K.r*.8,y=e.y+K.h*(e.id===1?.6:.5),a=Math.atan2(-fx,-fz),many=calm?2:e.id>=100?2:5+min(9,n);
+  for(let i=0;i<many;i++)splinter(x,y,z,a+Math.random()*2.4-1.2,5+Math.random()*7,true);
+  if(n>4&&!safe&&S.t>=(e.burstAt||0)){e.burstAt=S.t+.2;starBurst(x,y,z,.9+min(1.2,n*.06),'#ffe2ae',calm?3:9);}
+}
+// Blows in quick succession add up to one climbing number, so it stays readable.
+function tally1(e,n){
+  let o=nums.find(o=>o.of===e.id&&o.t>.35&&S.t-o.born<1.1);
+  if(!o){if(nums.length>=60)return;nums.push(o={of:e.id,born:S.t,sum:0});}
+  o.sum+=n;Object.assign(o,{x:e.x,y:e.y+min(KIND[e.kind].h,5)+.2,z:e.z,t:.85,n:max(1,hpShown(o.sum)),size:e.id===1?min(40,24+o.sum):18,hue:e.id===1?'#fff0c2':'#ffb98a'});
 }
 // Arts that live on kills live on damage dealt here.
 function feed(n,e){
@@ -18227,20 +18299,26 @@ function suffer([id,n,fx,fz,push,up]){
   if(id===1)return bleed(n,clamp(fx,-1,1),clamp(fz,-1,1),clamp(push,0,30),clamp(up,0,15));
   const e=d.mine.get(id);if(!e||e.hp<=0)return;
   if(id>=100){e.hp=0;return wreck(id);}
+  if(id===2&&S.works.warden)S.works.warden.struck=S.t;
   const h=d.hull.get(id),hp=(h&&h.of===e.of?h.hp:KIND[e.kind].hp)-n;
   if(hp>0){d.hull.set(id,{of:e.of,hp});e.hp=hp;return;}
   wreck(id);d.hull.delete(id);e.hp=0;send(rivalId(),{type:'wreck',n:d.n,id});
 }
 function bleed(n,fx,fz,push,up){
   const d=duel;if(untouchable())return;
-  if(S.builder)n*=max(DUEL.guard,forgeGuard(S.works));
+  if(S.builder)n*=forgeGuard(S.works);
   if(charging())n/=2;
-  // Nobody falls in a blink: only so much damage gets through at once.
-  n=min(n*toughness(heroOf(S)),d.pool);d.pool-=n;lose(n);
+  // Every blow counts in full, but nobody falls in a blink: what is over the pool is still owed and follows at DUEL.flow a second.
+  n*=toughness(heroOf(S));d.took+=n;d.owed+=n;settle();
+  if(n>0){
+    d.pains.push({a:Math.atan2(-fx,-fz),t:S.t,n});if(d.pains.length>12)d.pains.shift();
+    if(S.t>=(d.bled||0)){d.bled=S.t+.09;for(let i=0;i<(calm?2:7);i++)splinter(P.x-fx*.4,P.y+1.1,P.z-fz*.4,Math.atan2(-fx,-fz)+Math.random()*2.4-1.2,4+Math.random()*6,true);}
+  }
   if(S.down||S.oath)return;
   if(push>6&&S.t>=d.shoveAt){d.shoveAt=S.t+.6;P.vx+=fx*push*.45;P.vz+=fz*push*.45;P.vy=max(P.vy,3);P.ground=false;}
   if(up>3&&S.t>=d.liftAt){d.liftAt=S.t+2;P.vy=max(P.vy,up*.9);P.ground=false;}
 }
+function settle(){const d=duel,n=min(d.owed,d.pool);if(n>0){d.owed-=n;d.pool-=n;lose(n);}}
 function lose(n){
   const d=duel;if(n<=0||S.down)return;
   d.lost+=n;d.taken=(d.taken||0)+n/toughness(heroOf(S));if(S.builder)n=absorbPlate(S.works,n);
@@ -18277,10 +18355,11 @@ const duelRim=t=>DUEL.ring-(DUEL.ring-DUEL.small)*clamp((t-DUEL.shrink)/(DUEL.ti
 function stepDuel(dt){
   const d=duel,p=positions.get(rivalId());
   S.t+=dt;S.knell=max(0,S.knell-dt);S.notice=max(0,S.notice-dt);S.safe-=dt;S.impact=max(0,S.impact-dt);S.slow=max(0,(S.slow||0)-dt);
-  d.pool=min(DUEL.pool,d.pool+DUEL.flow*dt);
+  d.pool=min(DUEL.pool,d.pool+DUEL.flow*dt);if(d.phase==='fight'&&!S.down)settle();
   prey=[P];gatherFields();
   d.home=enlist(d.mine,muster(),e=>{const h=d.hull.get(e.id);return e.id===1?S.hp:h&&h.of===e.of?h.hp:KIND[e.kind].hp;});
   for(const id of d.hull.keys())if(!d.mine.has(id))d.hull.delete(id);
+  const self=d.mine.get(1);if(self){self.vx=P.vx;self.vz=P.vz;}
   let foes=[];if(p&&!vital(p.id).down)onRival(()=>{foes=muster();});
   const hurtOnes=new Map(p?.duel?.hull||[]);
   E=enlist(d.theirs,foes,e=>e.id===1?vital(p.id).hp:hurtOnes.get(e.id)??KIND[e.kind].hp);
@@ -18325,8 +18404,8 @@ function setRound(){
   for(const r of shrines)r.soul.visible=false;for(const c of caches)c.mesh.visible=false;
   const s=(d.n%2?1:-1)*(leader?-1:1)*DUEL.apart,x=d.spot.x+sin(d.spot.a)*s,z=d.spot.z+cos(d.spot.a)*s;
   Object.assign(P,{x,z,y:surface(x,z).h});yaw=Math.atan2(x-d.spot.x,z-d.spot.z);pitch=.25;heading=yaw+PI;camAt.set(x,P.y+1.7,z);
-  Object.assign(d,{phase:'count',t:0,fell:0,lost:0,seen:0,pool:DUEL.pool,held:0,loose:0,caught:false,shoveAt:0,liftAt:0,fury:0,points:0,ringAt:0,ouch:0,again:false,veiled:false,crush:[]});
-  for(const m of [d.out,d.hull,d.mine,d.theirs])m.clear();
+  Object.assign(d,{phase:'count',t:0,fell:0,lost:0,took:0,owed:0,seen:0,flash:0,path:[],pains:[],pool:DUEL.pool,held:0,loose:0,caught:false,shoveAt:0,liftAt:0,fury:0,points:0,ringAt:0,ouch:0,again:false,veiled:false,crush:[]});
+  for(const m of [d.out,d.hull,d.mine,d.theirs,d.marks])m.clear();
   const v=vital(rivalId()),foe=positions.get(rivalId()),fx=2*d.spot.x-x,fz=2*d.spot.z-z;v.hp=100;v.down=false;
   if(foe)Object.assign(foe,{x:fx,z:fz,y:surface(fx,fz).h,vx:0,vy:0,vz:0,arts:undefined,double:undefined}); // until their first word from this round
   proclaim(d.score[0]+d.score[1]?d.score[me()]+' : '+d.score[1-me()]:'First to '+DUEL.wins,'Round '+d.n);chime('toll');
@@ -18350,7 +18429,7 @@ function endDuel(){
   $('menu').dataset.mode='fallen';$('help').hidden=$('replace').hidden=$('tune').hidden=$('held').hidden=$('skip').hidden=true;
   $('title').textContent=won?'Victory':'Defeat';
   $('msg').textContent=HEROES[heroOf(S)].name+' '+d.score[me()]+' : '+d.score[1-me()]+' '+HEROES[foe?heroOf(foe):0].name;
-  $('choices').innerHTML=`<dl><div><dt>Rounds</dt><dd>${d.score[0]+d.score[1]}</dd></div><div><dt>Damage dealt</dt><dd>${round(d.dealt)}</dd></div><div><dt>Health lost</dt><dd>${round(d.taken||0)}</dd></div></dl>`;
+  $('choices').innerHTML=`<dl><div><dt>Rounds</dt><dd>${d.score[0]+d.score[1]}</dd></div><div><dt>Damage dealt</dt><dd>${hpShown(d.dealt)}</dd></div><div><dt>Health lost</dt><dd>${hpShown(d.taken||0)}</dd></div></dl>`;
   const go=$('go');go.textContent='Rematch';go.disabled=false;go.onclick=()=>{d.again=true;go.disabled=true;go.textContent='Waiting for your rival';syncParty(true);};
   $('back').hidden=false;$('back').textContent='Return to lobby';$('back').onclick=leave;$('menu').hidden=false;document.exitPointerLock?.();
 }
@@ -18380,8 +18459,8 @@ function beatDuel(dt){
   syncParty();
 }
 function sendDuel(p){
-  const d=duel,m={type:'duel',p};
-  p.duel={n:d.n,phase:d.phase,hp:S.hp,down:!!S.down,lost:d.lost,paused:!playing&&d.phase!=='over',spare:d.spare,again:d.again,hull:[...d.hull].map(([id,h])=>[id,round(h.hp*10)/10])};
+  const d=duel,m={type:'duel',p,at:movedAt};p.spin=untouchable();
+  p.duel={way:roamers(S).map(([id,o])=>[id,o.x,o.y||0,o.z,o.rot??o.aim??o.yaw??0].map(v=>round(v*1000)/1000)),plate:S.works.armor?.hp||0,n:d.n,phase:d.phase,hp:S.hp,down:!!S.down,lost:d.took,paused:!playing&&d.phase!=='over',spare:d.spare,again:d.again,hull:[...d.hull].map(([id,h])=>[id,round(h.hp*10)/10])};
   if(!leader)m.match={n:d.n,phase:d.phase,t:d.t,score:d.score,spot:d.spot,last:d.last,clock:S.t};
   send(rivalId(),m);
 }
@@ -18392,7 +18471,7 @@ function hearDuel(c,m){
   if(m.type==='pin'){if(m.n===d.n&&Array.isArray(m.at)&&m.at.length===3&&m.at.every(Number.isFinite)&&hypot(m.at[0]-P.x,m.at[2]-P.z)<4)impale(d.grip,...m.at);return;}
   if(m.type!=='duel'||!poseOK(m.p))return;
   const p=m.p,r=p.duel;
-  if(!r||!['n','hp','lost','spare'].every(k=>Number.isFinite(r[k])))return;
+  if(!r||!['n','hp','lost','spare','plate'].every(k=>Number.isFinite(r[k])))return;
   r.hull=Array.isArray(r.hull)?r.hull.slice(0,40).filter(h=>Array.isArray(h)&&h.length===2&&h.every(Number.isFinite)):[];
   const g=m.match;
   if(leader&&g&&['n','t','last','clock'].every(k=>Number.isFinite(g[k]))&&Array.isArray(g.score)&&g.score.length===2&&g.score.every(Number.isInteger)){
@@ -18406,11 +18485,18 @@ function hearDuel(c,m){
     const v=vital(c);v.hp=clamp(r.hp,0,100);if(d.phase==='fight'||r.down)v.down=r.down===true;
     // Numbers show what really got through, on whatever was hit.
     const got=r.lost-d.seen,to=d.theirs.get(1);d.seen=max(d.seen,r.lost);
-    if(got>.05){d.dealt+=got/toughness(heroOf(p));if(to&&nums.length<60)nums.push({x:to.x,y:to.y+2.1,z:to.z,n:max(1,hpShown(got,heroOf(p))),t:.7});}
+    if(got>0){d.dealt+=got/toughness(heroOf(p));if(to)tally1(to,got/toughness(heroOf(p)));}
   }
   const was=positions.get(c);
   if(was&&r.n!==d.n)was.duel=r; // still from the round before, so only what the match needs
-  else positions.set(c,{...p,id:c});
+  else{
+    positions.set(c,{...p,id:c});
+    if(Number.isFinite(m.at)){
+      const g=p.arts?.warden,way=new Map((Array.isArray(r.way)?r.way.slice(0,6):[]).filter(o=>Array.isArray(o)&&o.length===5&&o.every(sound)).map(o=>[o[0],o]));
+      clockIn(m.at);d.path.push({at:m.at,x:p.x,y:p.y,z:p.z,angle:p.angle,yaw:sound(p.yaw)?p.yaw:p.angle,vx:p.vx,vy:p.vy,vz:p.vz,way,golem:g&&['id','x','z','rot','t','beat'].every(k=>sound(g[k]))?g:null});
+      if(d.path.length>60)d.path.shift();
+    }
+  }
   if(document.hidden&&performance.now()-d.beatAt>60)beatDuel(min(.5,(performance.now()-d.beatAt)/1000)); // nothing draws in a hidden tab
 }
 // ---------- What a duel looks like: the curtain around the ring, the bars at the top and marks over whatever can be hit ----------
@@ -18427,8 +18513,25 @@ const RIM=128,duelWall=duel&&(()=>{
     }`}));
   m.frustumCulled=false;m.renderOrder=4;scene.add(m);return m;
 })();
+// The rival flashes white when a blow lands. Their body gets materials of its own first, since the models share theirs.
+const BLINK=new T.Color(1,.86,.7);
+function blinkRival(){
+  const d=duel,p=positions.get(rivalId()),body=mates[0]?.id&&p&&companions[0].children[heroOf(p)];if(!body)return;
+  const skins=body.userData.skins||=(()=>{
+    const own=new Map();
+    body.traverse(o=>{
+      const m=o.isMesh&&o.material;if(!m?.emissive)return;
+      if(!own.has(m)){const c=m.clone();c.onBeforeCompile=m.onBeforeCompile;c.customProgramCacheKey=m.customProgramCacheKey;own.set(m,c);}
+      o.material=own.get(m);
+    });
+    return [...own.values()].map(m=>({m,hue:m.emissive.clone(),k:m.emissiveIntensity}));
+  })();
+  const u=d.flash*(calm?.35:.8);d.flash=max(0,d.flash-frameTime*8);
+  if(u||d.lit)for(const {m,hue,k} of skins){m.emissive.copy(hue).lerp(BLINK,u);m.emissiveIntensity=k+(1-k)*u;}
+  d.lit=u>0;
+}
 function drawDuel(){
-  const d=duel,m=duelWall;m.visible=!!d.spot&&d.phase!=='wait';
+  const d=duel,m=duelWall;m.visible=!!d.spot&&d.phase!=='wait';blinkRival();
   if(!m.visible)return;
   const r=d.phase==='fight'||d.phase==='rest'?duelRim(d.phase==='rest'?0:d.t):DUEL.ring,at=m.geometry.attributes.position;
   if(d.phase==='rest')d.rim??=r;else d.rim=r;
@@ -18437,13 +18540,14 @@ function drawDuel(){
 }
 function drawDuelBar(){
   const d=duel,box=$('duelBar'),p=positions.get(rivalId()),[left,mid,right]=box.children,foe=p?heroOf(p):0;
-  const fill=(el,who,hp,wins,label)=>{
-    el.children[0].textContent=label+(p?' · '+hpShown(hp,who):'');el.children[1].firstChild.style.transform='scaleX('+clamp(hp/100,0,1)+')';el.children[1].ariaLabel=label+' health '+hpShown(hp,who);
+  const fill=(el,who,hp,wins,label,plate)=>{
+    el.children[0].textContent=label+(p?' · '+hpShown(hp,who):'')+(plate?' +'+hpShown(plate,BUILDER):'');const bar=el.children[1].style;
+    bar.setProperty('--hp',clamp(hp/100,0,1));bar.setProperty('--plate',clamp(plate/100,0,1));el.children[1].ariaLabel=label+' health '+hpShown(hp,who);
     const pips=el.children[2];if(pips.children.length!==DUEL.wins)pips.replaceChildren(...Array.from({length:DUEL.wins},()=>document.createElement('i')));
     [...pips.children].forEach((o,i)=>o.className=i<wins?'won':'');
   };
-  fill(left,heroOf(S),S.hp,d.score[me()],'You · '+HEROES[heroOf(S)].name+(S.works.armor?' · +'+hpShown(S.works.armor.hp,BUILDER)+' armor':''));
-  fill(right,foe,p?vital(p.id).hp:100,d.score[1-me()],p?(rivalId()===partner?called(partner):'Rival')+' · '+HEROES[foe].name:'Waiting for your rival');
+  fill(left,heroOf(S),S.hp,d.score[me()],'You · '+HEROES[heroOf(S)].name,S.works.armor?.hp||0);
+  fill(right,foe,p?vital(p.id).hp:100,d.score[1-me()],p?(rivalId()===partner?called(partner):'Rival')+' · '+HEROES[foe].name:'Waiting for your rival',p?.duel?.plate||0);
   const left_=d.phase==='count'?ceil(max(0,DUEL.count-d.t)):d.phase==='fight'?ceil(max(0,DUEL.time-d.t)):'';
   mid.children[0].textContent=left_===''?'–':left_;mid.children[1].textContent=hostPaused?'Rival paused':d.phase==='count'?'Get ready':d.n?'Round '+d.n:'';
   mid.classList.toggle('late',d.phase==='fight'&&d.t>DUEL.shrink);
@@ -18458,10 +18562,21 @@ function markDuel(cv){
     const K=KIND[e.kind],[x,y,on]=spot(e.x,e.y+K.h+.35,e.z);if(!on)continue;
     const w=e.id<10?64:30;ink.fillStyle='#140b18d0';ink.fillRect(x-w/2-2,y-4,w+4,8);ink.fillStyle=hue;ink.fillRect(x-w/2,y-2,w*clamp(e.hp/K.hp,0,1),4);
   }
+  // A cross over whatever was just struck, red arcs toward whoever struck this player.
+  for(const [id,{e,t,safe,big}] of d.marks){
+    const u=(S.t-t)/.2;if(u>=1||u<0){d.marks.delete(id);continue;}
+    const [x,y,on]=spot(e.x,e.y+KIND[e.kind].h*(id===1?.6:.5),e.z);if(!on||id===1&&d.veiled)continue;
+    const r=(id===1?9:6)+4*(1-u),l=(id===1?9:id<100?6:3)+min(9,big*.7);ink.globalAlpha=1-u*u;ink.lineCap='round';
+    for(const [w,c] of [[6,'#140b18'],[3,safe?'#9fb2c8':id===1?'#fff':'#ffc08a']]){ink.lineWidth=w;ink.strokeStyle=c;ink.beginPath();for(const i of [-1,1])for(const j of [-1,1]){ink.moveTo(x+i*r,y+j*r);ink.lineTo(x+i*(r+l),y+j*(r+l));}ink.stroke();}
+  }
+  d.pains=d.pains.filter(o=>S.t-o.t<.7);
+  for(const o of d.pains){const a=yaw-PI/2-o.a+PI,R=min(cv.width,cv.height)*.27;ink.globalAlpha=(1-(S.t-o.t)/.7)*.8;ink.lineCap='butt';ink.lineWidth=5+min(9,o.n*1.5);ink.strokeStyle='#ff4a3c';ink.beginPath();ink.arc(cv.width/2,cv.height/2,R,a-.3,a+.3);ink.stroke();}
+  ink.globalAlpha=1;ink.lineWidth=4;ink.strokeStyle='#140b18';
   const e=d.theirs.get(1),p=positions.get(rivalId());if(!e||!p||d.veiled||vital(p.id).down)return;
   const [x,y,on]=spot(e.x,e.y+2.55,e.z),far=round(hypot(e.x-P.x,e.z-P.z));
   if(on){
     const hp=vital(p.id).hp;ink.fillStyle='#140b18d0';ink.fillRect(x-42,y-5,84,10);ink.fillStyle=p.spin?'#cfd8e6':'#ff5d4c';ink.fillRect(x-40,y-3,80*clamp(hp/100,0,1),6);
+    if(p.duel?.plate){ink.fillStyle='#63deff';ink.fillRect(x-40,y-3,80*clamp(p.duel.plate/100,0,1),3);}
     ink.font='bold 14px Georgia';ink.fillStyle='#ffd9c4';ink.strokeText(HEROES[heroOf(p)].name,x,y-11);ink.fillText(HEROES[heroOf(p)].name,x,y-11);return;
   }
   const dx=e.x-P.x,dz=e.z-P.z,turn=Math.atan2(dx*sin(yaw)+dz*cos(yaw),dx*cos(yaw)-dz*sin(yaw)),cx=cv.width/2,cy=cv.height/2,X=cx+cos(turn)*cx*.82,Y=cy+sin(turn)*cy*.68;

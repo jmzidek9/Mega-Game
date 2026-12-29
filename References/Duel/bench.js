@@ -66,7 +66,7 @@ window.bench=(()=>{
    const keep=/Blades|Sentinels|Archers|Drones/.test(name);let worst=0,run=0;
    for(const k of Object.keys(L.S.taken))if(k!==name&&/Phantom|Sentinels|Drones/.test(k))L.S.taken[k]=0;
    L.duel.score=[0,0];
-   for(let i=0;i<180&&L.duel.phase==='fight';i++){go(L);R.S.hp=100;L.S.hp=100;await tick(dt);run=R.duel.caught?run+dt:0;worst=Math.max(worst,run);}
+   for(let i=0;i<(name==='Bat Swarm'?360:180)&&L.duel.phase==='fight';i++){go(L);R.S.hp=100;L.S.hp=100;await tick(dt);run=R.duel.caught?run+dt:0;worst=Math.max(worst,run);}
    out[name]=[+R.duel.lost.toFixed(1),+worst.toFixed(2)];
   }
   api.still=false;return out;
@@ -82,6 +82,32 @@ window.bench=(()=>{
    while(hits<60&&L.duel.theirs.get(id)===seen){L.strike(seen,200,1,0,0,0);hits++;R.S.hp=L.S.hp=100;for(let i=0;i<3;i++)await tick(dt);}
    for(let i=0;i<6;i++)await tick(dt);
    out[name]=[hits,'drawn apart '+gap.toFixed(1),L.duel.theirs.has(id)?'STILL HERE':'gone here',R.duel.mine.has(id)?'STILL THERE':'gone there'];
+  }
+  api.still=false;return out;
+ }
+ // Hits. The rival strafes past while every hero uses only the basic attack: what was struck on one screen against what arrived on the other,
+ // how many swings connected, and whether each hero reaches a drone from right below it.
+ async function hits(){
+  const out={},dt=1/60,[L,R]=F.map(f=>f.game);api.still=true;
+  for(let h=0;h<7;h++){
+   await begin(h,5);R.forgeCast('armor');for(const k of Object.keys(L.S.taken))if(/Phantom|Sentinels/.test(k))L.S.taken[k]=0;
+   let sent=0,blows=0,steep=0,off=0;const was=L.strikes=[],near=[3.4,9,7,5.5,6,4.6,3.6][h],send=F[1].dispatchEvent;
+   F[1].dispatchEvent=function(e){const m=JSON.parse(e.data.m||'{}');if(m.type==='strikes')for(const o of m.list)if(o[0]===1){sent+=o[1];blows++;}return send.call(F[1],e);};
+   for(let i=0;i<300&&L.duel.phase==='fight';i++){
+    const s=L.duel.spot,a=i*dt*6/near*1.3;Object.assign(L.P,{x:s.x,z:s.z,y:L.surface(s.x,s.z).h,vx:0,vz:0});
+    const x=s.x+Math.sin(a)*near,z=s.z+Math.cos(a)*near;Object.assign(R.P,{x,z,y:R.surface(x,z).h,vx:Math.cos(a)*7.8,vz:-Math.sin(a)*7.8});
+    R.S.works.drones.forEach(d=>d.wait=9);const e=L.E.find(e=>e.id===1);if(e)L.look(Math.atan2(L.P.x-e.x,L.P.z-e.z),.3);
+    if(e){steep=Math.max(steep,Math.abs(e.y-L.P.y));off=Math.max(off,Math.hypot(e.x-x,e.z-z));}
+    L.basicAttack();R.S.hp=L.S.hp=100;R.S.works.warden=null;await tick(dt);
+   }
+   for(let i=0;i<6;i++)await tick(dt);delete F[1].dispatchEvent;
+   // Now from below a drone.
+   let under=0,seen=0;R.duel.hull.clear();for(let i=0;i<6;i++)await tick(dt);const from=L.S.t;
+   for(let i=0;i<240&&L.duel.phase==='fight'&&!under;i++){
+    const d=L.duel.theirs.get(10);if(d){seen++;Object.assign(L.P,{x:d.x,z:d.z,y:L.surface(d.x,d.z).h,vx:0,vz:0});if(d.hp<10||R.duel.hull.has(10))under=+(L.S.t-from).toFixed(2);}
+    R.S.works.drones.forEach(d=>d.wait=9);L.basicAttack();R.S.hp=L.S.hp=100;await tick(dt);
+   }
+   out[h]={ground:+steep.toFixed(1),behind:+off.toFixed(1),blows,sent:+sent.toFixed(2),arrived:+R.duel.took.toFixed(2),droneFromBelow:under?under+' s':seen?'MISSED':'no drone'};
   }
   api.still=false;return out;
  }
@@ -111,6 +137,6 @@ window.bench=(()=>{
   out.left=[F[0].document.body.classList.contains('dueling'),q(0,'hall').hidden,q(0,'teamBar').hidden?'':q(0,'teamBar').textContent,q(0,'duelBar').hidden];
   api.still=false;return out;
  }
- const api={flow,table,setPower,F,wait,arts,summons,begin,place,errs,drive,bots,hero,cast,take,tick,round};
+ const api={hold:v=>api.still=v,hits,flow,table,setPower,F,wait,arts,summons,begin,place,errs,drive,bots,hero,cast,take,tick,round};
  return api;
 })();
