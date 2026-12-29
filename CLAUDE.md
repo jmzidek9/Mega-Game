@@ -578,6 +578,7 @@ The player asked for a 1v1 mode with every art at rank IV, no charms and no upgr
 - **The Bone Wastes** is organic and steep, in blazing daylight. Added light vanishes on bright sand, so use `BLEND` instead of `T.AdditiveBlending` for glows, and check new effects there. Arrows follow its dunes more closely (`arrows`). Nothing large may stand on a marked way: use `onWay()`.
 - The camera stops in front of obstacles at least 2 m wide (`broad`) instead of jumping over low walls.
 - `map-drowned-abbey.html` and `map-bone-wastes.html` are the original standalone studies. The game does not use them.
+- `map-hollow-star.html` is a preview of a fourth map, a small round planet under a black hole. **It is not in the game yet** and waits for the player's approval. The ground is a 640 m square whose opposite edges join, so there is no edge; `BEND` only draws it round, while movement and distances stay flat. To bring it in, every `EDGE` clamp and every distance between two things must learn to wrap. The sky matters most to the player: keep the black hole, galaxies, dense stars and shooting stars. Open it with `#test` for its self-test. Pictures are in `References/World/hollow-star/`.
 
 ## Worlds and saves
 
