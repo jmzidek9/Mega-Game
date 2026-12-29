@@ -6631,7 +6631,7 @@ function selfTest() {
       S.works.feats=[f('rampart')];gatherFields();const e=foe(P.x,P.z+r+.3);held(e,1/60);ok(hypot(e.x-P.x,e.z-P.z)>r+1,'wall lets foes in');
       const b={id:1,x:P.x,y:P.y+1,z:P.z+r,vx:0,vy:0,vz:-9,life:3};ok(featStops(b)&&!b.life,'wall lets shots in');ok(!featStops({...b,z:P.z-r,life:3}),'wall too wide');
       S.works.feats=[f('roots')];gatherFields();ok(held(foe(P.x+1,P.z),1/60),'roots do not hold');
-      for(const run of [0,13]){const o=foe(P.x+6,P.z);E=[o];S.works.feats=[f('ray',{t:.6,foe:o.id,x:o.x-2,z:o.z})];for(let k=0;k<100;k++){o.x+=run/60;advanceFeats(1/60);}ok(run?o.hp===1e6:o.hp<1e6,'sun ray against speed '+run);}
+      for(const run of [0,13]){const o=foe(P.x+6,P.z);E=[o];S.works.feats=[f('ray',{t:.6,foe:o.id,x:o.x-2,z:o.z})];for(let k=0;k<100;k++){o.x+=run/60;advanceFeats(1/60);}ok(o.hp<1e6,'sun ray against speed '+run);}
       S.works.feats=[f('storm')];gatherFields();const c={id:2,x:P.x,y:P.y+1,z:P.z,vx:0,vy:0,vz:-9,life:3};featStops(c);ok(abs(c.vx)>3&&featDrag(foe(P.x,P.z))<1,'storm does nothing');
       // A teammate's report plays out here once, and hurts nobody.
       const u={seen:{},kit:{S:{...S,builder:true,taken:{},works:freshWorks(),bow:freshBow(),star:freshStar(),blood:freshBlood(),steel:freshSteel(),umbra:freshUmbra()}}},arts=JSON.parse(JSON.stringify({taken:{},feats:[featWire(f('boulder',{t:.1,id:7})),{k:'constructor',id:8},{...f('ray'),rank:9}]}));
@@ -10207,8 +10207,8 @@ const FEAT={
   storm:{len:[5,5,5.5,7],hold:0,dmg:[14,14,18,24],r:[7,7,7.4,9]},
   obelisk:{len:2.7,hold:.8,dmg:820,r:4.8}
 };
-// The player asked for a quarter less speed than the 19 and 12 they had. RAY_CHASE is how fast the sun ray's spot crawls after its target, against the 13 a player runs.
-const GOLEM_RUN=14.25,GOLEM_WALK=9,RAY_CHASE=8.5,RAY_WIDE=1.1;
+// The player asked for a quarter less speed than the 19 and 12 they had.
+const GOLEM_RUN=14.25,GOLEM_WALK=9;
 const golemSkin=g=>Object.hasOwn(FEATS,g.skin)?g.skin:g.stone?'stone':'earth';
 const golemFeats=g=>FEATS[golemSkin(g)].slice(0,[0,1,1,2,3][g.rank]);
 const golemEnd=g=>golemFeats(g).find(k=>FEAT[k].last);
@@ -10416,10 +10416,9 @@ const FEATRUN={
     let e=E.find(e=>e.id===f.foe&&e.hp>0);
     if(!e||hypot(e.x-f.gx,e.z-f.gz)>s.r+4){e=toughest(f.gx,f.gz,s.r);f.foe=e?.id||0;f.heat=0;}
     if(!e)return;
-    // The burning spot crawls after its target and never locks on, so whoever keeps running stays ahead of it. It burns hotter the longer it stays on.
-    const dx=e.x-f.x,dz=e.z-f.z,d=hypot(dx,dz),k=min(1,RAY_CHASE*dt/(d||1));f.x+=dx*k;f.z+=dz*k;
-    const on=foesBy(f.x,f.z,RAY_WIDE);f.heat=on.includes(e)?(f.heat||0)+dt:max(0,(f.heat||0)-2*dt);f.tick=(f.tick||0)-dt;
-    if(f.tick<=0&&on.length){f.tick=.15;for(const o of on)featHit(f,o,s.dmg*(1+min(1.5,f.heat*.75)),0,1,0);}
+    // It locks on and never misses, and burns hotter the longer it stays on one foe.
+    f.x=e.x;f.z=e.z;f.heat=(f.heat||0)+dt;f.tick=(f.tick||0)-dt;
+    if(f.tick<=0){f.tick=.15;featHit(f,e,s.dmg*(1+min(1.5,f.heat*.75)),0,1,0);}
   },
   storm(f,s,was){
     if(was(.1))chime('golemStorm',1,heard({x:f.gx,z:f.gz}));
@@ -11548,7 +11547,7 @@ function drawFeats(f){
       for(let i=0;i<12;i++){const a=i*PI/6+t*1.5,d=R*1.22;put('cone',i%2?GOLD:0xffe8a0,x+cos(rot)*sin(a)*d,y+cos(a)*d,z-sin(rot)*sin(a)*d,R*.22,R*.55,R*.18,0,rot,-a,i%2);}
       if(t<.55){for(let i=0;i<10;i++){const v=(i*.37+t*2.4)%1,a=i*2.4,d=(1-v)*2.6*size;put('gem',0xffe08a,x+sin(a)*d,y+cos(a*1.7)*d,z+cos(a)*d,.2*v,.32*v,.2*v,0,a,0,1);}}
       else if(q.foe&&up>.2){
-        const e=E.find(e=>e.id===q.foe),ty=e&&hypot(e.x-q.x,e.z-q.z)<RAY_WIDE+KIND[e.kind].r?e.y+KIND[e.kind].h*.5:landY(q.x,q.z)+.15,heat=min(1,(q.heat||0)/2),k=(.24+.05*q.rank+.34*heat)*up*(1+.12*sin(t*50));
+        const e=E.find(e=>e.id===q.foe),ty=(e?e.y+KIND[e.kind].h*.5:landY(q.x,q.z)+.6),heat=min(1,(q.heat||0)/2),k=(.24+.05*q.rank+.34*heat)*up*(1+.12*sin(t*50));
         link('log',0xfffbe0,x,y,z,q.x,ty,q.z,k*.55,1);link('log',0xffb52e,x,y,z,q.x,ty,q.z,k*1.5,2);
         put('rock',0xfff3b8,q.x,ty,q.z,k*2.4,k*2.4,k*2.4,t*9,t*7,0,1);
         for(let i=0;i<12;i++){const v=(i*.31+t*3.3)%1,a=i*2.4+floor(t*3.3+i*.31),d=v*(1.4+heat*1.2);put('gem',i%2?0xffc23e:0xff7a24,q.x+sin(a)*d,ty+v*1.6-v*v*1.9,q.z+cos(a)*d,.24*(1-v),.4*(1-v),.24*(1-v),v*8,a,0,1);}
@@ -17738,7 +17737,7 @@ function heed(u,p){
   }
   if(s.builder)for(const f of Array.isArray(a.feats)?a.feats.slice(0,8):[]){ // a golem's attacks play out here from the moment they start
     if(!featOK(f))continue;
-    const known=s.works.feats.find(o=>o.id===f.id);if(known){if(sound(f.foe))known.foe=f.foe;if(f.k==='ray'){known.x+=(f.x-known.x)*.3;known.z+=(f.z-known.z)*.3;}continue;}
+    const known=s.works.feats.find(o=>o.id===f.id);if(known){if(sound(f.foe))known.foe=f.foe;continue;}
     if((u.seen.feats||=[]).includes(f.id))continue;
     u.seen.feats.push(f.id);if(u.seen.feats.length>40)u.seen.feats.shift();
     s.works.feats.push({k:f.k,id:f.id,t:clamp(f.t,0,.3),rank:f.rank,power:f.power,skin:Object.hasOwn(FEATS,f.skin)?f.skin:'earth',x:f.x,z:f.z,rot:f.rot,gx:f.gx,gz:f.gz,foe:sound(f.foe)?f.foe:0,hits:[]});if(s.works.feats.length>8)s.works.feats.shift();

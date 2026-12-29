@@ -400,7 +400,7 @@ Builder is the sixth hero. Use stands.length for carousel wraparound so every he
 | Wood | Trunk Sweep: a half circle | Root Snare: holds a crowd | Vine Whip: yanks a far foe, shooters first |
 | Earth | Boulder Toss: onto the biggest crowd | Fault Line: a crack that launches foes | Landslide |
 | Water | Tidal Wave: carries foes away | Geysers: under several foes at once | Burst Dam |
-| Sand | Sun Ray: its spot crawls after the toughest foe at 8.5 m/s and burns what it touches, hotter the longer it stays. The player had the exact lock-on removed | Sandstorm: slows foes and spoils their shots | Obelisk Drop: the toughest foe |
+| Sand | Sun Ray: locks onto the toughest foe and never misses, hotter the longer it stays. The player had the lock-on removed, then asked for it back | Sandstorm: slows foes and spoils their shots | Obelisk Drop: the toughest foe |
 
 - Castle Fall, Landslide and Burst Dam are finales (`last`). The golem uses them once, as its time runs out.
 - Attacks live in `S.works.feats`, apart from the golem, so a wall outlasts it. They reach other players through `featWire()`, and `gatherFields()` lets a guest's wall, roots, wave, vine and storm act on the leader's foes. Bosses are never held, dragged or walled off, only slowed.
