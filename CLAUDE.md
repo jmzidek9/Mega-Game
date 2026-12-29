@@ -29,7 +29,7 @@ Every push must contain the local work and everything already on GitHub. If one 
 3. On a conflict, read both versions and what each was trying to do, then write code that keeps both. Never settle it by taking one whole side (`--ours`, `--theirs`, `-X ours`, `-X theirs`).
 4. If the two truly cannot coexist (for example, the same value set to two different numbers), ask the user which to keep. Do not drop either silently.
 5. Run `node tools/merge-check.mjs`. It lists every line and file that either side added and the merge lost. Explain or repair each one.
-6. A merge without conflicts can still break the game. Run `node tools/selftest.mjs` for `highlands`, `abbey` and `wastes`, open the game, and check that both sides' changes work.
+6. A merge without conflicts can still break the game. Run `node tools/selftest.mjs` for `highlands`, `abbey`, `wastes` and `hollow`, open the game, and check that both sides' changes work.
 7. Push with `git push origin main`. If it is rejected, someone pushed in the meantime: fetch and go back to step 2, with new backups.
 
 Never force push, and never reset, rebase away or discard the other person's commits.
@@ -165,7 +165,7 @@ Every ability has four ranks. The names of the ranks are in the tier table.
 
 A foe is made of entries in `KIND` (numbers), `MODEL` (body), `POSE` (movement), `VOICE` (sound) and, for shots, `LOOKS`, `SHOTART` and `SHOTSOUND`. Ground hazards are in `PATCH`. Bosses use `MOVES`, `BOSSPOSE` and `BOSSFX`.
 
-**Maps** (`REALMS`): `highlands` Haunted Highlands, `abbey` The Drowned Abbey, `wastes` The Bone Wastes.
+**Maps** (`REALMS`): `highlands` Haunted Highlands, `abbey` The Drowned Abbey, `wastes` The Bone Wastes, `hollow` The Hollow Star.
 
 ### Shared code to reuse
 
@@ -194,7 +194,7 @@ Run these from the project folder with Node. Each opens the real game in a hidde
 
 | Command | What it does |
 | --- | --- |
-| `node tools/selftest.mjs highlands` | The built-in self-test. Takes `highlands`, `abbey` or `wastes`. Prints failures, `[]` means none. On the Abbey the wizard's star arts and the Builder's drones are known to fail. |
+| `node tools/selftest.mjs highlands` | The built-in self-test. Takes `highlands`, `abbey`, `wastes` or `hollow`. Prints failures, `[]` means none. On the Abbey the wizard's star arts and the Builder's drones are known to fail. |
 | `node tools/view.mjs 6 4 wastes "castSever()" .3,.6` | Pictures of any ability: hero number, rank, map, code to run, moments in seconds |
 | `node tools/bot.mjs run 6 4` | Balance: a bot plays 4 whole runs as hero 6 and prints the average kills. Add `"{from:4}"` for other routes. Use 16 runs or more, split over parallel commands. `dps` instead of `run` measures 40 s of phase 8 with everything at IV. |
 | `node tools/merge-check.mjs` | After a merge, lists anything either side added that got lost |
@@ -571,14 +571,17 @@ The player asked for a 1v1 mode with every art at rank IV, no charms and no upgr
 
 ## Maps
 
-- To Battle opens the map picker: Haunted Highlands, The Drowned Abbey and The Bone Wastes. The choice then leads to the save slots, or starts the party. `REALMS` lists the maps with their names and card text, and `MAPSHOTS` holds their pictures, taken in the game and embedded. A run saves its map as `realm`, and saves without one belong to the highlands. Rise again keeps the map. The party's `start` message carries it.
-- `buildWorld()` holds one builder per map: `highlandsRealm()`, `abbeyRealm()` and `wastesRealm()`. Each returns its ground (`landY`, `cells`, `start`, `prove()`), and its `dress()` returns scenery (`shrines`, `caches`, `places`, `chart()`, `tick()`). Movement, combat and everything else exist once and must never name a map's own variables. To add a map, write a builder and add it to `REALMS`, `MAPSHOTS` and the `land` line.
+- To Battle opens the map picker: Haunted Highlands, The Drowned Abbey, The Bone Wastes and The Hollow Star. The choice then leads to the save slots, or starts the party. `REALMS` lists the maps with their names and card text, and `MAPSHOTS` holds their pictures, taken in the game and embedded. A run saves its map as `realm`, and saves without one belong to the highlands. Rise again keeps the map. The party's `start` message carries it.
+- `buildWorld()` holds one builder per map: `highlandsRealm()`, `abbeyRealm()`, `wastesRealm()` and `hollowRealm()`. Each returns its ground (`landY`, `cells`, `start`, `prove()`), and its `dress()` returns scenery (`shrines`, `caches`, `places`, `chart()`, `tick()`). Movement, combat and everything else exist once and must never name a map's own variables. To add a map, write a builder and add it to `REALMS`, `MAPSHOTS` and the `land` line.
 - World 7, the lobby, is always the highlands. Changing the order of random calls in `highlandsRealm()` would alter existing saves.
 - **The Drowned Abbey** is flat and architectural, under a cold overcast sky. Water lies at height 0 and is walkable. Quays are 0.5 m high, less than a stride, so nobody can be trapped. `wade()` only draws figures deeper. Water mirrors the buildings, not the fighters. With no cover on open water it is the hardest map for the wizard, by about 29% fewer kills in bot runs.
 - **The Bone Wastes** is organic and steep, in blazing daylight. Added light vanishes on bright sand, so use `BLEND` instead of `T.AdditiveBlending` for glows, and check new effects there. Arrows follow its dunes more closely (`arrows`). Nothing large may stand on a marked way: use `onWay()`.
 - The camera stops in front of obstacles at least 2 m wide (`broad`) instead of jumping over low walls.
 - `map-drowned-abbey.html` and `map-bone-wastes.html` are the original standalone studies. The game does not use them.
-- `map-hollow-star.html` is a preview of a fourth map, a small round planet under a black hole. **It is not in the game yet** and waits for the player's approval. The ground is a 640 m square whose opposite edges join, so there is no edge; `BEND` only draws it round, while movement and distances stay flat. To bring it in, every `EDGE` clamp and every distance between two things must learn to wrap. The sky matters most to the player: keep the black hole, galaxies, dense stars and shooting stars. Open it with `#test` for its self-test. Pictures are in `References/World/hollow-star/`.
+- The Hollow Star (`hollowRealm()`) is a small round planet under a black hole. The player asked for no invisible walls, the same size as the other maps, a UFO and strange terrain, and cares most about the sky: keep the black hole, galaxies, dense stars and shooting stars. Pictures are in `References/World/hollow-star/`. `map-hollow-star.html` is the original study, which the game does not use.
+- **How the round map works.** The ground is a flat 640 m square whose opposite edges join. A player's x and z run on without limit and never jump, so `EDGE` is Infinity there. Ground, blocks and routes look places up through `fold()`. `keepNear()` moves foes, gems, chests, shrines and summons to their copy beside the nearest hero, so plain distances stay right everywhere. New things that stay behind when a player walks away belong in it. Anything drawn on the atlas needs `fold()` too.
+- In a party there the leader's x and z are the common ones, and a guest changes to the nearer copy in `keepNear()`. Positions in packed messages count from the sender (`origin()`, `METRE`), because 16 bits would not reach.
+- It only looks round: `GLOBE` is added to the end of every vertex shader and bends what is drawn while `setGlobe()` is on, which is only in this map's `render()`. New shaders need nothing for it. Places worked out in JavaScript for the screen go through `bend()` first.
 
 ## Worlds and saves
 
