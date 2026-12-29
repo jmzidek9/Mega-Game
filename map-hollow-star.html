@@ -300,13 +300,15 @@ const clamp=(v,a,b)=>max(a,min(b,v)),ease=t=>{t=clamp(t,0,1);return t*t*(3-2*t)}
 
 // ---------- The planet ----------
 // The ground is a square of L metres whose opposite edges are joined, so there is no edge to reach. L is the size of the other maps.
-// Rules (movement, distances) stay flat. The bend below wraps what is drawn around a ball of radius BALL, centred under the camera.
+// Rules (movement, distances) stay flat. The bend below wraps what is drawn around a ball of radius BALL, centred under the player.
 const L=640,BALL=320;
 const wrap=a=>a-L*round(a/L),far=(ax,az,bx,bz)=>hypot(wrap(ax-bx),wrap(az-bz));
+const BALLAT={value:{x:0,y:0}}; // a plain object, so three.js shares it between materials instead of copying it
 const BEND=`
-{ vec3 o=transpose(mat3(viewMatrix))*mvPosition.xyz;float d=length(o.xz),a=d/${BALL}.,r=${BALL}.+o.y+cameraPosition.y;
-  o=vec3((d>.001?o.xz/d:vec2(0.))*r*sin(a),r*cos(a)-${BALL}.-cameraPosition.y).xzy;mvPosition.xyz=mat3(viewMatrix)*o;gl_Position=projectionMatrix*mvPosition; }
+{ vec3 o=transpose(mat3(viewMatrix))*mvPosition.xyz+cameraPosition;vec2 q=o.xz-ballAt;float d=length(q),a=d/${BALL}.,r=${BALL}.+o.y;
+  o=vec3(ballAt+(d>.001?q/d:vec2(0.))*r*sin(a),r*cos(a)-${BALL}.).xzy-cameraPosition;mvPosition.xyz=mat3(viewMatrix)*o;gl_Position=projectionMatrix*mvPosition; }
 `;
+T.ShaderChunk.common+='\nuniform vec2 ballAt;\n';for(const k in T.ShaderLib)T.ShaderLib[k].uniforms.ballAt=BALLAT;
 const flat=T.ShaderChunk.project_vertex;T.ShaderChunk.project_vertex=flat+BEND;
 T.ShaderLib.depth.vertexShader=T.ShaderLib.depth.vertexShader.replace('#include <project_vertex>',flat); // shadows are cast on the flat ground
 
@@ -362,8 +364,8 @@ const steep=(x,z)=>{const s={};landY(x,z,s);return hypot(s.gx,s.gz)};
 // Solid things are upright cylinders you bump into and can stand on.
 const SB=16,SN=L/SB,solids=Array.from({length:SN*SN},()=>[]),bucket=(x,z)=>((floor((z+L/2)/SB)%SN+SN)%SN)*SN+(floor((x+L/2)/SB)%SN+SN)%SN;
 function solid(x,z,r,top){const seen=new Set();for(let a=-r;a<=r+SB;a+=SB)for(let b=-r;b<=r+SB;b+=SB)seen.add(bucket(x+min(a,r),z+min(b,r)));for(const k of seen)solids[k].push({x,z,r,top});}
-function surface(x,z){const s={h:0,gx:0,gz:0};s.h=landY(x,z,s);
-  for(const b of solids[bucket(x,z)])if(b.top>s.h&&far(x,z,b.x,b.z)<b.r){s.h=b.top;s.gx=s.gz=0;}
+function surface(x,z,thin=0){const s={h:0,gx:0,gz:0};s.h=landY(x,z,s);
+  for(const b of solids[bucket(x,z)])if(b.r>=thin&&b.top>s.h&&far(x,z,b.x,b.z)<b.r){s.h=b.top;s.gx=s.gz=0;}
   return s;}
 
 // ---------- Renderer, light and drawing helpers ----------
@@ -435,8 +437,8 @@ for(const c of chunks){
   const m=new T.Mesh(g,groundMat);m.receiveShadow=true;m.castShadow=true;m.frustumCulled=false;c.g.add(m);c.land=m;c.wet=pos.some((v,k)=>k%3===1&&v<1.2);
 }
 // The Vein: a river of starlight that runs the whole way around the planet, and the pools in some craters.
-const clock={value:0},fluid=new T.ShaderMaterial({fog:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),t:clock,o:{value:new T.Vector2()}},
-  vertexShader:`varying vec2 w;
+const clock={value:0},fluid=new T.ShaderMaterial({fog:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),t:clock,ballAt:BALLAT},
+  vertexShader:`uniform vec2 ballAt;varying vec2 w;
 #include <fog_pars_vertex>
 void main(){w=(modelMatrix*vec4(position,1.)).xz;
 #include <begin_vertex>
@@ -476,8 +478,8 @@ function crystal(x,z,h,r,c=VIOLET,lean=.35,base){
   }
   for(let k=0;k<3;k++)put('stone',GEO.drum,x,y-.6+k*.32,z,[13-k*2,.6,9-k*2],k%2?PALE:IRON,k%2?PALE:0x5d5480);
 }
-const portal=new T.Mesh(new T.CircleGeometry(13.6,64),new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,uniforms:{t:clock},
-  vertexShader:'varying vec2 p;void main(){p=position.xy/13.6;\n#include <begin_vertex>\n#include <project_vertex>\n}',
+const portal=new T.Mesh(new T.CircleGeometry(13.6,64),new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,uniforms:{t:clock,ballAt:BALLAT},
+  vertexShader:'uniform vec2 ballAt;varying vec2 p;void main(){p=position.xy/13.6;\n#include <begin_vertex>\n#include <project_vertex>\n}',
   fragmentShader:'uniform float t;varying vec2 p;void main(){float r=length(p),a=atan(p.y,p.x);float s=.5+.5*sin(a*3.+9.*log(r+.05)+t*1.4),q=.5+.5*sin(a*5.-14.*r+t*.9);float e=smoothstep(.55,1.,r);gl_FragColor=vec4(mix(vec3(.35,.12,.9),vec3(.3,.9,1.),s)*(e*(.35+.65*s*q)+.06*s*r),1.);\n#include <colorspace_fragment>\n}'}));
 {const g=PLACES.gate,c=chunkOf(g.x,g.z);portal.position.set(g.x-c.x,g.level+11.5,g.z-c.z);portal.frustumCulled=false;c.g.add(portal);}
 
@@ -515,8 +517,8 @@ function saucer(stone,glow,m,wreck){
 const hunter=new T.Group(),scouts=[];{
   const parts=[[[],[]],[[],[]]];saucer(parts[0],parts[1],M4(0,0,0),false);const make=s=>{const g=new T.Group();for(const [p,m] of [[parts[0],stoneMat],[parts[1],glowMat]])g.add(build(p,m));g.children[0].castShadow=s>.5;g.scale.setScalar(s);return g};
   hunter.disc=make(.8);hunter.add(hunter.disc);scene.add(hunter);for(let i=0;i<2;i++){const s=make(.2);scouts.push(s);scene.add(s);}
-  const beam=new T.Mesh(new T.CylinderGeometry(2.6,8.5,1,36,8,true).translate(0,-.5,0),new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,uniforms:{t:clock},
-    vertexShader:'varying vec2 q;void main(){q=uv;\n#include <begin_vertex>\n#include <project_vertex>\n}',
+  const beam=new T.Mesh(new T.CylinderGeometry(2.6,8.5,1,36,8,true).translate(0,-.5,0),new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,uniforms:{t:clock,ballAt:BALLAT},
+    vertexShader:'uniform vec2 ballAt;varying vec2 q;void main(){q=uv;\n#include <begin_vertex>\n#include <project_vertex>\n}',
     fragmentShader:'uniform float t;varying vec2 q;void main(){float b=.55+.45*sin((q.y*26.-t*7.));gl_FragColor=vec4(vec3(.25,.85,1.)*(.12+.2*b)*(.35+.65*q.y),1.);\n#include <colorspace_fragment>\n}'}));
   beam.frustumCulled=false;hunter.beam=beam;hunter.add(beam);hunter.catch=[];
   for(let i=0;i<9;i++){const p=[[],[]];add(p,GEO.rock,M4(0,0,0,rr(.4,1.1)),0x5a4a78,PALE);const m=build(p,stoneMat);m.t=i/9;m.a=rr(0,TAU);hunter.catch.push(m);hunter.add(m);}
@@ -583,8 +585,8 @@ for(const c of chunks){c.stoneMesh=build(c.stone,stoneMat);c.stoneMesh.receiveSh
 // Soft lights and drifting spores: points that find their own nearest copy around the camera
 const mote=(list,span,drift)=>{const g=new T.BufferGeometry(),p=[],c=[],s=[];for(const [x,y,z,w,k] of list){p.push(x,y,z);tint.set(k);c.push(tint.r,tint.g,tint.b);s.push(w);}
   g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('color',new T.Float32BufferAttribute(c,3));g.setAttribute('size',new T.Float32BufferAttribute(s,1));
-  const m=new T.Points(g,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,vertexColors:true,uniforms:{t:clock,high:{value:900}},
-    vertexShader:`attribute float size;uniform float t,high;varying vec3 k;void main(){vec3 transformed=position;${drift?'transformed+=vec3(sin(t*.3+position.z),sin(t*.4+position.x)*.8,cos(t*.27+position.x))*1.6;':''}
+  const m=new T.Points(g,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,vertexColors:true,uniforms:{t:clock,high:{value:900},ballAt:BALLAT},
+    vertexShader:`attribute float size;uniform vec2 ballAt;uniform float t,high;varying vec3 k;void main(){vec3 transformed=position;${drift?'transformed+=vec3(sin(t*.3+position.z),sin(t*.4+position.x)*.8,cos(t*.27+position.x))*1.6;':''}
 transformed.xz-=${span}.*floor((transformed.xz-cameraPosition.xz)/${span}.+.5);
 #include <project_vertex>
 gl_PointSize=min(size*high/-mvPosition.z,420.);k=color*${drift?'(.5+.5*sin(t*1.3+position.x*3.))':`smoothstep(300.,120.,length(mvPosition.xyz))`}*smoothstep(1.,7.,-mvPosition.z);}`,
@@ -719,7 +721,7 @@ function step(p,i,dt){
   // Here is the whole trick of the round world: step over the seam and you are simply on the other side.
   p.x=wrap(p.x);p.z=wrap(p.z);
 }
-const lap={x:0,z:0};
+const lap={x:0,z:0};let rest=0; // rest: time not yet walked, never above zero after the steps
 const hero=createNinja(T),j={};hero.traverse(o=>{if(o.isGroup&&o!==hero){j[o.name]=o;o.userData.rest=o.rotation.clone();o.userData.y=o.position.y}o.castShadow=true;o.frustumCulled=false});scene.add(hero);
 let stride=0,walk=0,turn=PI;
 function pose(dt){
@@ -727,22 +729,27 @@ function pose(dt){
   const set=(n,x=0,y=0,z=0)=>{const o=j[n],r=o.userData.rest;o.rotation.set(r.x+x,r.y+y,r.z+z)},air=P.ground?0:1,sl=P.slide?1:0,w=sin(stride);
   j.hips.position.y=j.hips.userData.y+walk*(abs(cos(stride))*.08-.06)-.5*sl;set('hips',-.5*sl,w*.1*walk);set('torso',.2*walk+.1*air,-w*.2*walk);set('head',-.12*walk+.3*sl);
   for(const [K,s] of [['L',1],['R',-1]]){const k=w*s;set('leg'+K,-k*.95*walk-.5*air*(s>0?1:.2)-.9*sl);set('shin'+K,(.2+1.05*max(0,cos(stride)*s))*walk+.8*air+.3*sl);set('arm'+K,k*.8*walk-.4*air,0,s*.35*air);set('fore'+K,-.7*walk-.4*air);set('tail'+K,.5*walk+.6*air+max(0,-k)*.3);set('knot'+K,.7*walk+.7*air);}
-  hero.position.set(P.x,P.y,P.z);hero.rotation.y=turn;
+  hero.position.set(Q.x,Q.y,Q.z);hero.rotation.y=turn;
 }
-let yaw=0,pitch=-.10,seen='',seenT=0;
+let yaw=0,pitch=.02,seen='',seenT=0;
 const keys=new Set(),input={wx:0,wz:0,jump:false,slide:false};
 addEventListener('keydown',e=>{if(!$('menu').hidden)return;if(e.code==='Space')e.preventDefault();if(!e.repeat&&e.code==='Space')input.jump=true;keys.add(e.code)});addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
 addEventListener('mousemove',e=>{if(!document.pointerLockElement)return;yaw-=e.movementX*.0023;pitch=clamp(pitch+e.movementY*.0023,-1.1,1.1)});
 const lock=()=>gl.domElement.requestPointerLock()?.catch?.(()=>{});
 $('go').onclick=()=>{$('menu').hidden=true;lock()};gl.domElement.onclick=lock;
 function notice(s){$('notice').textContent=s;$('notice').style.opacity=1;clearTimeout(notice.t);notice.t=setTimeout(()=>$('notice').style.opacity=0,5000);}
-const forward=V(),eye=V();
+const forward=V(),camAt=V(P.x,P.y+1.9,P.z),Q={x:0,y:0,z:0},shadeX=V().crossVectors(V(0,1,0),KEY).normalize(),shadeY=V().crossVectors(KEY,shadeX);let boom=7.5,lift=0;
 function draw(dt){
   clock.value+=calm?dt*.25:dt;const t=clock.value,near=(o,x,z)=>o.position.set(P.x+wrap(x-P.x),0,P.z+wrap(z-P.z));
+  Q.x=P.x+P.vx*rest;Q.y=P.ground?surface(Q.x,Q.z=P.z+P.vz*rest).h:P.y+P.vy*rest;Q.z=P.z+P.vz*rest;if(abs(Q.y-P.y)>.6)Q.y=P.y;
   pose(dt);
-  // Third person camera, kept above the ground
-  const D=7.5,aim=pitch+.12;eye.set(P.x+sin(yaw)*cos(aim)*D,P.y+1.9+sin(aim)*D,P.z+cos(yaw)*cos(aim)*D);eye.y=max(eye.y,surface(wrap(eye.x),wrap(eye.z)).h+.5,P.y+.45);
-  cam.position.copy(eye);cam.lookAt(P.x-sin(yaw)*3,P.y+1.9+(aim<0?-sin(aim)*13:0),P.z-cos(yaw)*3);
+  // Third person camera, close to the game's own: it follows softly, draws in before a wall and passes thin things by.
+  // Looking up turns the view more than it lowers the camera, so the sky is always in reach.
+  const soft=k=>1-Math.exp(-k*dt);v3.set(Q.x,Q.y+1.9,Q.z);camAt.x+=L*round((v3.x-camAt.x)/L);camAt.z+=L*round((v3.z-camAt.z)/L);if(camAt.distanceTo(v3)>12)camAt.copy(v3);else camAt.lerp(v3,soft(22));
+  const tilt=pitch>0?pitch:pitch*.2,dx=sin(yaw)*cos(tilt),dy=sin(tilt)+.04,dz=cos(yaw)*cos(tilt),roof=d=>surface(camAt.x+dx*d,camAt.z+dz*d,1.2).h;let clear=7.5;
+  for(let d=.6;d<=7.5;d+=.15)if(roof(d)-1.5>camAt.y+dy*d){clear=max(1.8,d-.4);break;}
+  boom+=max(-22*dt,(clear-boom)*soft(clear<boom?16:4));const rise=max(0,roof(boom)+.55-(camAt.y+dy*boom));lift+=min(22*dt,(rise-lift)*soft(rise>lift?16:6));
+  cam.position.set(camAt.x+dx*boom,camAt.y+dy*boom+lift,camAt.z+dz*boom);cam.rotation.set(-pitch,yaw,0,'YXZ');BALLAT.value.x=camAt.x;BALLAT.value.y=camAt.z;
   if(view.free){cam.position.set(...view.free[0]);cam.lookAt(...view.free[1]);}
   cam.updateMatrixWorld();cam.getWorldDirection(forward);
   for(const c of chunks){const x=cam.position.x+wrap(c.x-cam.position.x),z=cam.position.z+wrap(c.z-cam.position.z),d=hypot(x-cam.position.x,z-cam.position.z);c.g.position.set(x,0,z);
@@ -750,10 +757,10 @@ function draw(dt){
   for(const i of isles){near(i.g,i.x,i.z);i.g.position.y=i.y+(calm?0:sin(t*.5+i.a)*.7);i.g.rotation.y=sin(t*.13+i.a)*.25;}
   orrery.children.forEach((m,i)=>m.rotation.set(t*(.11+i*.05),t*(.23-i*.07)+i,i*.7));
   const hx=wrap(-70+t*7),hz=wrap(-46+52*sin(hx/L*TAU*2)),hy=landY(hx,hz);hunter.ground=(hunter.ground??hy)+(hy-(hunter.ground??hy))*min(1,dt);
-  near(hunter,hx,hz);const lift=36+sin(t*.6)*1.5;hunter.position.y=hunter.ground+lift;hunter.disc.rotation.set(sin(t*.7)*.07,t*.5,cos(t*.6)*.07);hunter.beam.scale.y=lift+4;
-  for(const m of hunter.catch){const u=(m.t+t*.07)%1,a=m.a+u*7,r=5.5*(1-u*.8);m.position.set(sin(a)*r,-lift*(1-u*.95),cos(a)*r);m.rotation.set(t+m.a,t*1.3,0);m.scale.setScalar(ease(u*8)*ease((1-u)*6));}
+  near(hunter,hx,hz);const high=36+sin(t*.6)*1.5;hunter.position.y=hunter.ground+high;hunter.disc.rotation.set(sin(t*.7)*.07,t*.5,cos(t*.6)*.07);hunter.beam.scale.y=high+4;
+  for(const m of hunter.catch){const u=(m.t+t*.07)%1,a=m.a+u*7,r=5.5*(1-u*.8);m.position.set(sin(a)*r,-high*(1-u*.95),cos(a)*r);m.rotation.set(t+m.a,t*1.3,0);m.scale.setScalar(ease(u*8)*ease((1-u)*6));}
   scouts.forEach((s,i)=>{const a=t*.45+i*PI;s.position.copy(hunter.position).add(v3.set(sin(a)*34,6*sin(t*.8+i*2),cos(a)*34));s.rotation.set(cos(a)*.3,t*2,-sin(a)*.3);});
-  key.target.position.set(P.x,P.y,P.z);key.position.copy(key.target.position).addScaledVector(KEY,130);fill.target.position.copy(key.target.position);fill.position.set(P.x+40,P.y+50,P.z+70);
+  {const g=150/key.shadow.mapSize.x,p=key.target.position.set(Q.x,Q.y,Q.z),u=p.dot(shadeX),w=p.dot(shadeY);p.addScaledVector(shadeX,round(u/g)*g-u).addScaledVector(shadeY,round(w/g)*g-w);}key.position.copy(key.target.position).addScaledVector(KEY,130);fill.target.position.copy(key.target.position);fill.position.set(P.x+40,P.y+50,P.z+70);
   // The sky leans a little as you travel, and returns with you
   heaven.position.copy(cam.position);heaven.rotation.set(-.10*sin((P.z-PLACES.start.z)/L*TAU),0,.10*sin(P.x/L*TAU));flyShots(calm?dt*.5:dt);
   heaven.stars.material.uniforms.high.value=innerHeight*gl.getPixelRatio();
@@ -771,8 +778,8 @@ const n=320,seen=new Uint8Array(n*n),h=new Float32Array(n*n);for(let j=0;j<n;j++
 out.reach=+(q.length/n/n*100).toFixed(1)+'%';const cell=(x,z)=>seen[(Math.round((z+319)/2)%n)*n+Math.round((x+319)/2)%n];out.lost=Object.entries(PLACES).filter(([k,p])=>!cell(p.x+(k==='tower'?-10:3),p.z)).map(e=>e[0]);
 return out;}
 if(location.hash==='#test'){console.log(JSON.stringify(selfTest()));Object.assign(P,{x:PLACES.start.x,z:PLACES.start.z,vx:0,vy:0,vz:0});P.y=surface(P.x,P.z).h;lap.x=lap.z=0;}
-let last=0,rest=0;
-const view={selfTest,P,lap,PLACES,CRATERS,surface,step,free:null,hold:false,look(y,p){yaw=y;pitch=p},draw,gl,shower(){showerAt=0},chunks};window.view=view;
+let last=0;
+const view={selfTest,P,lap,PLACES,CRATERS,surface,step,free:null,hold:false,look(y,p){yaw=y;pitch=p},draw,gl,cam,rest(v){rest=v},shower(){showerAt=0},chunks};window.view=view;
 gl.setAnimationLoop(ms=>{
   const dt=min(.05,(ms-last)/1000);last=ms;if(view.hold)return;
   const f=keys.has('KeyW')-keys.has('KeyS')+(keys.has('ArrowUp')-keys.has('ArrowDown')),r=keys.has('KeyD')-keys.has('KeyA')+(keys.has('ArrowRight')-keys.has('ArrowLeft')),l=hypot(f,r)||1;
