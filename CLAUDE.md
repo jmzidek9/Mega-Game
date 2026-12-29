@@ -24,7 +24,7 @@ Before changing anything, run `git status` and `git fetch origin`. If GitHub has
 
 Every push must contain the local work and everything already on GitHub. If one side added a character and the other added a map, the result has the character and the map.
 
-1. Commit all the local work. Look at `git status` first, and never commit passwords, keys or personal files.
+1. Commit all the finished local work. Look at `git status` first, and never commit passwords, keys or personal files.
 2. Back up both sides (see below), then merge exactly what was backed up: `git merge --no-edit origin/main`.
 3. On a conflict, read both versions and what each was trying to do, then write code that keeps both. Never settle it by taking one whole side (`--ours`, `--theirs`, `-X ours`, `-X theirs`).
 4. If the two truly cannot coexist (for example, the same value set to two different numbers), ask the user which to keep. Do not drop either silently.
@@ -49,6 +49,14 @@ These are Bash commands. Do not merge until that push has succeeded.
 
 - Never delete or move a backup tag unless the user asks.
 - To look at a backup: `git switch --detach backup/<name>`, then `git switch main` to return. To bring something back: `git checkout backup/<name> -- <file>`, then commit. That replaces the whole file, and nearly the whole game is in `index.html`, so for the game copy over only the lost part instead. Never reset `main` to a backup: that would drop the other person's newer work.
+
+### MUST: mind the other sessions in this folder
+
+The user often has several Claude sessions editing this one folder at once.
+
+- `git status` and `git diff` can show changes you did not make. They are another session's unfinished work. Never discard, restore over, stash or "clean up" them, and tell the user about them.
+- Commit only what you changed. When `index.html` holds both, stage only your own parts, or wait until the other session has committed. Never merge while another session has uncommitted changes: ask the user to have it finish first.
+- Never put an older copy of `index.html` back, not even your own from a few minutes ago. Edit the file as it is now, with small exact replacements, so another session's edits survive.
 
 ### Places in this game that need care in a merge
 
