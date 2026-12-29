@@ -493,7 +493,7 @@ summary svg{width:22px;height:18px}
 
 #wardrobe{background:linear-gradient(transparent 68%,#09061330 76%,#080510f5 94%),radial-gradient(ellipse at 50% 45%,transparent 20%,#10091970 85%);overflow:hidden;touch-action:pan-y;padding:0}
 #orbit{position:absolute;inset:0}
-#orbit button{position:absolute;width:17%;height:49%;transform:translateX(-50%);display:flex;align-items:end;justify-content:center;color:#ffdea0;text-shadow:0 1px 4px black,0 0 8px black;background:none;border:none;padding:0;font:small-caps clamp(15px,1.55vw,28px) Georgia;letter-spacing:.06em}
+#orbit button{position:absolute;will-change:transform;width:17%;height:49%;transform:translateX(-50%);display:flex;align-items:end;justify-content:center;color:#ffdea0;text-shadow:0 1px 4px black,0 0 8px black;background:none;border:none;padding:0;font:small-caps clamp(15px,1.55vw,28px) Georgia;letter-spacing:.06em}
 #orbit button span{background:linear-gradient(90deg,transparent,#090615c9 30% 70%,transparent);padding:.2em 1em}
 #orbit button[aria-current=true]{visibility:hidden}
 @media(max-width:650px){#orbit button span{font-size:12px;letter-spacing:0;padding:0}}
@@ -3348,9 +3348,10 @@ async function render(seconds,play){
 }
 // Render on several threads, leaving two for the 3D scene.
 const LANES=Math.max(2,Math.min(6,(navigator.hardwareConcurrency||4)-2));
-// Setting up a render blocks the main thread, so during a fight start one at a time with frames in between.
-let paced=Promise.resolve();
-const inLanes=async(jobs,lanes=LANES)=>{let i=0;await Promise.all(Array.from({length:lanes},async()=>{while(i<jobs.length){const job=jobs[i++];if(screen==='battle')await (paced=paced.then(()=>new Promise(r=>setTimeout(r,60))));await job()}}))};
+// Setting up a render blocks the main thread, so start one at a time with frames in between, and none while the character stands are turning.
+let paced=Promise.resolve(),turningUntil=0;
+const breathe=async()=>{if(document.hidden)return;do await new Promise(r=>setTimeout(r,screen==='battle'?60:Math.max(16,turningUntil-performance.now())));while(screen!=='battle'&&performance.now()<turningUntil)};
+const inLanes=async(jobs,lanes=LANES)=>{let i=0;await Promise.all(Array.from({length:lanes},async()=>{while(i<jobs.length){const job=jobs[i++];await (paced=paced.then(breathe));await job()}}))};
 // Bring the peak to one and end in silence.
 function level(b){
   const sides=[b.getChannelData(0),b.getChannelData(1)],n=b.length;let top=1e-6;
@@ -19606,6 +19607,13 @@ if(GLARE)for(const m of [veilMat,moteCloud.material,sweep.material,storm.materia
   m.fragmentShader=m.fragmentShader.replace(/\}\s*$/,'  vec3 lit=gl_FragColor.rgb*gl_FragColor.a;gl_FragColor=vec4(lit,clamp(max(lit.r,max(lit.g,lit.b))*1.25,0.,1.));}');
 }
 for(const m of [...wires.all,seal,shaft,orbs[0],mark,shells,phantoms[0].model,arrows[0].aura,starOrbs[0].mesh,...cosmos.all,...crimson.all,...vigil.all,...discus.all,...umbra.all,...ruin.all,workshop.tremor.ground,workshop.tremor.rocks])gl.compile(m,cam,scene); // ready before the first cast, so it never stalls
+// The stands add a light, which gives everything in view a new shader, and the driver only finishes a shader when it is drawn. So draw every stand once while loading, unseen, and Loadout never stalls.
+if(screen==='home'){
+  const culled=[];buildStage();stage.traverse(o=>{if(o.frustumCulled){culled.push(o);o.frustumCulled=false;}});
+  for(const sp of umbra.spines){sp.warm=sp.body.visible=true;sp.body.geometry=drakeShape().none;} // the Ninja's dragons, whose shadows stalled the first look at him
+  hero.visible=false;gl.render(scene,cam);gl.clear();hero.visible=true;
+  for(const o of culled)o.frustumCulled=true;stage.visible=false;
+}
 const drawScene=scenery.render||(()=>gl.render(scene,cam));
 gl.setAnimationLoop(() => { const now = performance.now(), dt = min(.05, (now-last)/1000); last = now; moon.castShadow=prefs.quality>0; if (dt > 0) update(dt); if(screen==='battle')conduct(); drawScene(); });
 $('go').disabled = false;
@@ -19728,7 +19736,7 @@ for(const [i,name] of characters.entries()){
 }
 function rotateTo(i,quiet=false){
   if(!quiet&&(i+characters.length)%characters.length!==selected&&!(played.turn>soundCtx?.currentTime-.1))chime('turn');
-  selected=(i+characters.length)%characters.length;
+  selected=(i+characters.length)%characters.length;turningUntil=performance.now()+900;
   [...$('orbit').children].forEach((b,j)=>b.setAttribute('aria-current',j===selected));
   $('heroName').textContent=characters[selected];
   const role=HEROES[selected];
