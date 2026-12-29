@@ -1,0 +1,11 @@
+<!doctype html><title>Duel bench</title><style>body{margin:0}iframe{width:50vw;height:100vh;border:0;display:block;float:left}</style>
+<script>
+// Opens a duel by itself and loads the bench. ?map=abbey picks the map.
+addEventListener('load',async()=>{
+  const nap=t=>new Promise(r=>setTimeout(r,t)),map=new URLSearchParams(location.search).get('map')||'highlands';
+  while(!(frames[0]?.game&&frames[1]?.game&&frames[0].document.querySelector('.seat.full')))await nap(200);
+  const d=frames[0].document;d.getElementById('battle').click();d.querySelectorAll('#rules button')[1].click();d.querySelector('[data-realm='+map+']').click();
+  while(!(frames[0].game.duel?.n&&frames[1].game.duel?.n))await nap(200);
+  (0,eval)(await (await fetch('bench.js',{cache:'no-store'})).text());bench.take();window.ready=true;document.title='ready';
+});
+</script><iframe src="/index.html?left"></iframe><iframe src="/index.html?right"></iframe>

@@ -1,0 +1,5 @@
+# Built by a tool on one computer, not part of the game
+graphify-out/
+node_modules/
+.claude/settings.local.json
+*.log

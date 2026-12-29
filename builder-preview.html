@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tollgrave • Builder</title>
+<style>
+body{margin:0;background:#100f19;color:#ffe3ad;display:grid;place-items:center;height:100vh;overflow:hidden}
+main{position:relative;width:min(100vw,150vh);aspect-ratio:1.5;background:radial-gradient(ellipse at 32% 48%,#634335,transparent 52%),radial-gradient(ellipse at 80% 52%,#244348,transparent 48%),#100e19}
+canvas{width:100%;position:absolute;top:0;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+h1,p{position:absolute;left:5%;margin:0;font:small-caps 2.5vmin Georgia;letter-spacing:.25em;top:5%;z-index:1;pointer-events:none}
+p{top:9%;font-size:3.45vmin;letter-spacing:.05em;color:#fff1d8}
+footer{position:absolute;bottom:3%;width:100%;text-align:center;font:max(12px,1.8vmin) Georgia;z-index:1;pointer-events:none}
+button{position:absolute;right:5%;top:5%;z-index:1;padding:.6em 1.2em;font:max(14px,2vmin) Georgia;color:#ffe3ad;background:#2a1d24;border:1px solid #c98f45;cursor:pointer}
+button:hover,button:focus-visible{background:#6d2230}
+#view{right:calc(5% + 6.6em)}
+@media(max-aspect-ratio:1/1){footer{font-size:2.8vw}button{font-size:3vw}h1{top:2%}p{top:7%}}
+</style>
+<main><h1>Tollgrave</h1><p>Builder</p><button>Walk</button><button id="view">Player view</button><footer>Drag or use ← → to turn · Scroll to zoom · R to reset</footer></main>
+<script>
+// Study page. The game does not use this model yet.
+// +Z faces forward. Joint names and pivots match createWizard and createVampire, so the shared gait fits.
+function createBuilder(T) {
+  const brass=0xe6a13e, gold=0xffc54b, steel=0x788499, iron=0x343444, dark=0x201826,
+    teal=0x176469, cloth=0x268080, hide=0x854127, seam=0xc57639, boot=0x482529,
+    hair=0x943721, copper=0xd35725, paper=0xffdb96, glow=0x68fff0, core=0xeaffff;
+  const metals=new Set([brass,gold,steel,iron]);
+  const materials=new Map(), cube=new T.BoxGeometry(), gem=new T.OctahedronGeometry(), up=new T.Vector3(0,1,0);
+  // Metal needs something to reflect. This tiny painted studio travels with the model: pale sky, a bright horizon band, two light strips, dark floor.
+  const sky=new Uint8Array(64*32*4);
+  for(let y=0;y<32;y++)for(let x=0;x<64;x++){
+    const v=y/31, strip=v>.45&&v<.9&&(Math.abs(x-14)<3||Math.abs(x-45)<4);
+    const k=strip?1:v<.44?.1+v*.35:v<.54?.8:.3+(v-.54)*.75;
+    sky.set([k*235,k*242,k*255,255].map(Math.round),(y*64+x)*4);
+  }
+  const studio=new T.DataTexture(sky,64,32); studio.mapping=T.EquirectangularReflectionMapping; studio.colorSpace=T.SRGBColorSpace;
+  studio.magFilter=studio.minFilter=T.LinearFilter; studio.needsUpdate=true;
+  function group(parent,name,x=0,y=0,z=0){
+    const g=new T.Group(); g.name=name; g.position.set(x,y,z); parent?.add(g); return g;
+  }
+  function mesh(g,geo,c,x=0,y=0,z=0){
+    if(!materials.has(c)) materials.set(c,c===glow||c===core ? new T.MeshBasicMaterial({color:c,side:T.DoubleSide,toneMapped:false}) :
+      new T.MeshStandardMaterial({color:c,flatShading:true,side:T.DoubleSide,metalness:metals.has(c)?.57:0,roughness:metals.has(c)?.33:.91,envMap:studio,envMapIntensity:1.15}));
+    const m=new T.Mesh(geo,materials.get(c)); m.position.set(x,y,z); g.add(m); return m;
+  }
+  function box(g,c,x,y,z,w,h,d){const m=mesh(g,cube,c,x,y,z);m.scale.set(w,h,d);return m}
+  function jewel(g,c,x,y,z,w,h,d){const m=mesh(g,gem,c,x,y,z);m.scale.set(w,h,d);return m}
+  function bar(g,c,a,b,w,d=w){
+    const v=new T.Vector3(...b).sub(new T.Vector3(...a)), m=box(g,c,...a,w,v.length(),d);
+    m.position.addScaledVector(v,.5); m.quaternion.setFromUnitVectors(up,v.normalize()); return m;
+  }
+  const tris=(g,c,v)=>{const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(v,3));geo.computeVertexNormals();return mesh(g,geo,c)};
+  // Sculpted armor: stacked ten-sided rings [y, half width, front z, back z, x shift] with a crease down the front and back.
+  const ring=([y,w,f,b,x=0])=>[[0,f*1.13],[w*.56,f],[w,f*.3],[w,b*.3],[w*.56,b],[0,b*1.08],[-w*.56,b],[-w,b*.3],[-w,f*.3],[-w*.56,f]].map(([a,z])=>[a+x,y,z]);
+  function loft(g,c,rows){
+    const v=[], rings=rows.map(ring);
+    for(let k=1;k<rings.length;k++)for(let i=0;i<10;i++){
+      const n=(i+1)%10,a=rings[k-1][i],b=rings[k-1][n],d=rings[k][i],e=rings[k][n]; v.push(...a,...b,...e,...a,...e,...d);
+    }
+    for(const r of [rings[0],rings.at(-1)])for(let i=1;i<9;i++)v.push(...r[0],...r[i],...r[i+1]);
+    return tris(g,c,v);
+  }
+  // A thin plate through any outline of 3D points, thickened backwards by the vector d.
+  function facet(g,c,p,d){
+    const q=p.map(a=>a.map((n,i)=>n+d[i])), v=[];
+    for(let i=1;i<p.length-1;i++)v.push(...p[0],...p[i],...p[i+1],...q[0],...q[i+1],...q[i]);
+    for(let i=0;i<p.length;i++){const n=(i+1)%p.length;v.push(...p[i],...q[i],...q[n],...p[i],...q[n],...p[n])}
+    return tris(g,c,v);
+  }
+  const root=group(null,'Builder'), hips=group(root,'hips',0,1.04),
+    torso=group(hips,'torso',0,.18), head=group(torso,'head',0,.68,.025);
+
+  const discGeo=new T.CylinderGeometry(1,1,1,10);
+  function disc(g,c,x,y,z,r,d,axis='z'){
+    const m=mesh(g,discGeo,c,x,y,z);m.scale.set(r,d,r);
+    if(axis==='z')m.rotation.x=Math.PI/2;
+    if(axis==='x')m.rotation.z=Math.PI/2;
+    return m;
+  }
+  // Bevelled rectangular sections for wood, buckles and ironwork.
+  function block(g,c,x,y,z,w,h,d,b=.025){
+    const a=w/2,k=h/2;
+    return facet(g,c,[[-a+b,k],[a-b,k],[a,k-b],[a,b-k],[a-b,-k],[b-a,-k],[-a,b-k],[-a,k-b]].map(([u,v])=>[x+u,y+v,z+d/2]),[0,0,-d]);
+  }
+  loft(torso,teal,[[-.24,.29,.21,-.19],[0,.34,.225,-.23],[.41,.43,.26,-.24],[.55,.34,.2,-.19],[.62,.19,.14,-.15]]);
+  block(torso,hide,0,.185,.253,.48,.52,.09,.07);
+  for(let i=0;i<2;i++){
+    const x=.088+i*.049;
+    box(torso,i?gold:paper,x,.182,.32,.034,.183,.029);
+    jewel(torso,boot,x,.276,.32,.017,.032,.013);
+  }
+  block(torso,boot,.068,.122,.333,.225,.137,.035,.018);
+  box(torso,seam,.068,.179,.354,.231,.025,.012);
+  for(const s of [-1,1])disc(torso,brass,.068+s*.086,.155,.353,.011,.013);
+  block(torso,boot,0,-.063,0,.77,.15,.56);
+  block(torso,brass,0,-.06,.312,.22,.155,.055);
+  block(torso,boot,0,-.06,.345,.153,.095,.019,.014);
+  box(torso,gold,.048,-.06,.36,.095,.022,.018);
+  // Timber carrier with bound drawings and a brass carpenter's square.
+  block(torso,boot,0,.245,-.34,.71,.69,.29,.065);
+  for(let i=-2;i<=2;i++)block(torso,i%2?hide:seam,i*.127,.27,-.496,.121,.58,.055,.01);
+  for(const y of [.045,.485])box(torso,iron,0,y,-.525,.71,.086,.05);
+  const plans=group(torso,'plans',0,.61,-.396);
+  plans.rotation.z=-.12;
+  disc(plans,paper,0,0,0,.099,.97,'x');
+  for(const s of [-1,1]){
+    disc(plans,hide,s*.265,0,0,.109,.084,'x');
+    disc(plans,boot,s*.488,0,0,.061,.009,'x');
+    disc(plans,paper,s*.495,0,0,.039,.008,'x');
+    disc(plans,boot,s*.5,0,0,.021,.006,'x');
+  }
+  const square=group(torso,'square',0,.26,-.568);
+  square.rotation.z=.72;
+  box(square,gold,-.13,0,0,.078,.35,.039);
+  box(square,gold,.041,-.136,0,.265,.078,.039);
+  for(let i=0;i<6;i++)box(square,boot,-.11,i*.044-.06,-.021,i%2?.026:.044,.011,.006);
+  // Padded hood, split beard, brass goggles and ridged kettle helm.
+  loft(head,boot,[[-.13,.19,.14,-.17],[.08,.308,.24,-.28],[.39,.32,.25,-.28],[.5,.245,.185,-.21]]);
+  block(head,dark,0,.25,.236,.549,.298,.114,.056);
+  loft(head,hair,[[-.302,.062,.33,.21],[-.18,.196,.36,.14],[.065,.305,.346,.04],[.203,.286,.285,.05]]);
+  loft(head,copper,[[-.36,.016,.37,.312],[-.25,.09,.404,.29],[.04,.137,.427,.27]]);
+  block(head,brass,0,-.226,.392,.19,.072,.105,.014);
+  jewel(head,0xde8750,0,.155,.387,.098,.104,.094);
+  box(head,brass,0,.28,.325,.16,.04,.042);
+  for(const s of [-1,1]){
+    const lens=group(head,'lens'+s,s*.151,.267,.309);lens.rotation.y=s*.24;
+    for(const [c,r,z,d] of [[boot,.149,0,.073],[brass,.133,.038,.047],[iron,.108,.065,.026],[teal,.088,.082,.016]])
+      disc(lens,c,0,0,z,r,d);
+    jewel(lens,glow,0,0,.097,.042,.073,.012);
+    box(lens,core,-.036,.039,.094,.024,.024,.008);
+    disc(head,iron,s*.315,.252,0,.118,.075,'x');
+    disc(head,brass,s*.358,.252,0,.072,.025,'x');
+    loft(head,copper,[[-.2,.012,.333,.28,s*.192],[-.036,.081,.375,.22,s*.171],[.11,.116,.29,.15,s*.188]]);
+    facet(head,0xef7431,[[0,.133,.452],[s*.146,.121,.43],[s*.285,-.025,.38],[s*.121,.008,.445],[0,.054,.469]],[0,0,-.075]);
+  }
+  loft(head,brass,[[.397,.358,.33,-.334],[.518,.349,.316,-.32],[.654,.289,.259,-.256],[.734,.17,.155,-.146],[.755,.087,.08,-.07]]);
+  loft(head,iron,[[.38,.432,.435,-.372],[.419,.438,.441,-.378],[.47,.368,.344,-.335],[.506,.359,.327,-.33]]);
+  loft(head,gold,[[.407,.451,.451,-.392],[.446,.45,.45,-.39],[.47,.374,.352,-.344]]);
+  const ridge=[[0,.463,.371],[0,.627,.29],[0,.747,.143],[0,.757,-.124],[0,.62,-.272],[0,.465,-.344]];
+  for(let i=1;i<ridge.length;i++)bar(head,gold,ridge[i-1],ridge[i],.092,.054);
+  disc(head,iron,0,.583,.343,.118,.091);
+  disc(head,gold,0,.583,.398,.093,.028);
+  disc(head,teal,0,.583,.421,.069,.022);
+  jewel(head,glow,0,.583,.444,.046,.066,.027);
+
+  for(const [side,s] of [['L',1],['R',-1]]){
+    bar(torso,hide,[s*.157,.345,.281],[s*.308,.572,.119],.099,.055);
+    disc(torso,gold,s*.19,.392,.298,.028,.02);
+    const tail=group(torso,'tail'+side,s*.124,-.114,.283);
+    block(tail,hide,0,-.154,0,.244,.349,.048,.039);
+    box(tail,seam,0,-.281,.025,.206,.025,.009);
+    block(torso,boot,s*.316,-.114,.192,.19,.242,.161);
+    block(torso,seam,s*.316,-.059,.275,.202,.112,.043);
+    disc(torso,brass,s*.316,-.087,.306,.023,.026);
+    for(const y of [.045,.485])disc(torso,brass,s*.296,y,-.561,.024,.032);
+    const leg=group(hips,'leg'+side,s*.2,-.06);
+    leg.rotation.z=s*.06;leg.rotation.y=s*.12;
+    block(leg,iron,0,-.183,0,.286,.459,.292);
+    const shin=group(leg,'shin'+side,0,-.38);
+    block(shin,boot,0,-.218,0,.302,.458,.316);
+    block(shin,hide,0,-.104,0,.338,.112,.352);
+    block(shin,iron,0,-.016,.164,.24,.227,.084,.054);
+    block(shin,brass,0,-.016,.212,.153,.144,.024,.035);
+    block(shin,hide,0,-.403,.058,.343,.19,.466);
+    block(shin,iron,0,-.415,.223,.35,.167,.176);
+    box(shin,dark,0,-.504,.074,.361,.065,.493);
+    const arm=group(torso,'arm'+side,s*.53,.49);
+    arm.rotation.z=s*.265;arm.rotation.x=.035;
+    loft(arm,cloth,[[-.414,.115,.135,-.135],[-.19,.182,.177,-.177],[.03,.19,.184,-.184],[.143,.094,.11,-.11]]);
+    disc(arm,teal,0,-.26,0,.179,.09,'y');
+    disc(arm,brass,0,-.305,0,.165,.023,'y');
+    const fore=group(arm,'fore'+side,0,-.38);
+    fore.rotation.x=s<0?-.68:-.3;fore.rotation.z=-s*.1;
+    loft(fore,hide,[[-.397,.118,.115,-.116],[-.17,.157,.156,-.156],[0,.116,.115,-.115],[.055,.07,.07,-.07]]);
+    disc(fore,boot,0,-.14,0,.19,.106,'y');
+    disc(fore,brass,0,-.184,0,.194,.029,'y');
+    disc(fore,iron,0,-.327,0,.171,.074,'y');
+    const hand=group(fore,'hand'+side,0,-.4);
+    block(hand,boot,0,-.068,0,.226,.247,.236);
+    for(let i=0;i<4;i++)block(hand,hide,-s*.018,.012-i*.059,.098,.19,.052,.097,.01);
+    block(hand,seam,-s*.103,-.012,.071,.089,.128,.118).rotation.z=s*.37;
+  }
+  const hammer=group(root.getObjectByName('handR'),'mallet',0,-.068,0);
+  hammer.rotation.set(1.08,-.28,.66);
+  disc(hammer,boot,0,.144,0,.056,.974,'y');
+  for(const y of [-.332,-.176,.166,.42])disc(hammer,brass,0,y,0,.07,.051,'y');
+  block(hammer,seam,0,.627,0,.628,.34,.328,.039);
+  for(const s of [-1,1]){
+    block(hammer,iron,s*.298,.627,0,.134,.399,.4,.042);
+    block(hammer,steel,s*.368,.627,0,.068,.36,.362,.022);
+    block(hammer,brass,s*.242,.627,0,.026,.409,.414,.006);
+    for(const i of [-1,1])disc(hammer,brass,s*.31,.627+i*.104,.208,.022,.025);
+  }
+  block(hammer,iron,0,.627,0,.159,.378,.371);
+  for(const s of [-1,1]){
+    jewel(hammer,gold,0,.627,s*.185,.122,.155,.041);
+    jewel(hammer,teal,0,.627,s*.217,.071,.097,.022);
+  }
+  // One mesh for each color on each joint keeps the draw calls low.
+  const joints=[]; root.traverse(o=>{if(o.isGroup)joints.push(o)});
+  for(const g of joints){
+    const kinds=new Map();
+    for(const m of g.children.filter(o=>o.isMesh)){
+      m.updateMatrix();
+      const geo=(m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone()).applyMatrix4(m.matrix);
+      if(!kinds.has(m.material))kinds.set(m.material,[]);
+      kinds.get(m.material).push(geo.attributes.position.array); g.remove(m);
+    }
+    for(const [material,parts] of kinds){
+      const v=new Float32Array(parts.reduce((n,p)=>n+p.length,0)); let n=0;
+      for(const p of parts){v.set(p,n);n+=p.length}
+      const geo=new T.BufferGeometry(); geo.setAttribute('position',new T.BufferAttribute(v,3)); geo.computeVertexNormals();
+      g.add(new T.Mesh(geo,material));
+    }
+  }
+  return root;
+}
+</script>
+<script type="module">
+import * as T from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true}),canvas=renderer.domElement;
+renderer.setSize(2400,1600,false);
+canvas.tabIndex=0;canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Builder shown from the front and back');
+document.querySelector('main').append(canvas);
+const scene=new T.Scene(), camera=new T.OrthographicCamera(-2.85,2.85,1.9,-1.9,.1,30);
+camera.position.set(0,2.72,10);camera.lookAt(0,1.48,0);
+scene.add(new T.HemisphereLight(0xfffaff,0xffc4b0,1.13));
+function light(c,k,x,y,z){
+  const l=new T.DirectionalLight(c,k);l.position.set(x,y,z);scene.add(l);
+}
+light(0xffe4c4,2.18,-4,6,4);light(0x9fc8ff,1.02,4,2,3);light(0x80ebff,3,3,3,-4);
+const builder=createBuilder(T),views=[];
+for(const [x,angle,size] of [[-.96,.28,1],[1.46,Math.PI+.48,.81]]){
+  const m=builder.clone();m.rotation.y=angle;m.position.set(x,size===1?-.055:.16,0);m.scale.setScalar(size);scene.add(m);views.push(m);
+  for(let i=1;i<=32;i++){
+    const shadow=new T.Mesh(new T.CircleGeometry(i*.023*size,48),new T.MeshBasicMaterial({color:0x080710,transparent:true,opacity:.058}));
+    shadow.rotation.x=-Math.PI/2;shadow.position.set(x,m.position.y+.064*size,0);scene.add(shadow);
+  }
+}
+const rigs=views.map(m=>{const j={root:m};m.traverse(o=>{if(o.isGroup&&o!==m){j[o.name]=o;o.userData.rest=o.rotation.clone();o.userData.y=o.position.y}});return j});
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches,button=document.querySelector('button');
+let walking=false,walk=0,stride=0,last=0;
+button.onclick=()=>{walking=!walking;button.textContent=walking?'Stand':'Walk'};
+function pose(j,t){
+  const set=(n,x=0,y=0,z=0)=>{const o=j[n],r=o.userData.rest;o.rotation.set(r.x+x,r.y+y,r.z+z)};
+  const idle=calm?0:1-walk,swing=Math.sin(stride),breath=Math.sin(t*2)*idle;
+  j.hips.position.y=j.hips.userData.y+walk*(Math.abs(Math.cos(stride))*.06-.05)-.006*(1+breath)*idle;
+  set('hips',0,swing*.1*walk,swing*.04*walk);
+  set('torso',.07*walk+.012*breath,-swing*.2*walk,-swing*.05*walk);
+  set('head',-.04*walk,swing*.1*walk+(calm?0:Math.sin(t*.7)*.12*idle),0);
+  for(const [L,s] of [['L',1],['R',-1]]){
+    const k=swing*s;
+    set('leg'+L,-k*.62*walk);set('shin'+L,(.12+.75*Math.max(0,Math.cos(stride)*s))*walk);
+    set('arm'+L,k*(s<0?.32:.6)*walk+.02*breath,0,s*.02*breath);set('fore'+L,-.35*walk-.03*breath);
+    set('tail'+L,-(.16+Math.max(0,k)*.62)*walk);
+  }
+}
+const player=new T.PerspectiveCamera(68,1.5,.1,30);
+player.position.set(1.58,1.7+7.5*Math.sin(.3),7.5*Math.cos(.3));
+player.lookAt(1.58*.68,1.7,0);
+let battle=false;
+const view=document.getElementById('view');
+function layout(){
+  views[0].position.x=battle?0:-.96;
+  views[0].rotation.y=battle?Math.PI:.28;
+  views[1].rotation.y=Math.PI+.48;
+  views[1].visible=!battle;
+  scene.children.filter(m=>m.isMesh).forEach(m=>m.visible=!battle);
+  view.textContent=battle?'Studio':'Player view';
+  home();
+}
+view.onclick=()=>{battle=!battle;layout()};
+addEventListener('keydown',e=>{if(e.code==='KeyR')layout()});
+function draw(){for(const j of rigs){pose(j,last);}renderer.render(scene,battle?player:camera)}
+renderer.setAnimationLoop(ms=>{
+  const t=ms/1000,dt=Math.min(.05,t-last);last=t;
+  walk+=((walking?1:0)-walk)*Math.min(1,dt*8);stride+=dt*7.5*walk;draw();
+});
+const turn=a=>{for(const m of views)m.rotation.y+=a;draw()};
+canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
+canvas.onpointermove=e=>{if(e.buttons)turn(e.movementX*.01)};
+// Zoom toward the pointer.
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();if(battle)return;
+  const r=canvas.getBoundingClientRect(),before=camera.zoom;
+  camera.zoom=Math.min(5,Math.max(1,before*Math.exp(-e.deltaY*.0012)));
+  if(camera.zoom===1){home();return}
+  const k=1/before-1/camera.zoom;
+  camera.translateX(((e.clientX-r.left)/r.width*2-1)*2.85*k);camera.translateY((1-(e.clientY-r.top)/r.height*2)*1.9*k);
+  camera.updateProjectionMatrix();draw();
+},{passive:false});
+function home(){camera.zoom=1;camera.position.set(0,2.72,10);camera.updateProjectionMatrix();draw()}
+addEventListener('keydown',e=>{const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(d)turn(d*.15)});
+</script>

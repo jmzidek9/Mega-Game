@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tollgrave • Ten phases</title>
+<style>
+:root{--cream:#fff0cf;--gold:#e4b374;--ash:#c9b8b4;--jade:#7fe3c4;--night:#17111f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--night);color:var(--ash);font:17px/1.5 "Segoe UI",sans-serif}
+header,.phase{width:min(1500px,100%);margin:auto;padding:0 clamp(18px,4vw,64px)}
+header{padding-top:7vh;padding-bottom:4vh}
+h1{font:small-caps clamp(40px,6.4vw,92px)/1 Georgia,serif;color:var(--cream);margin:0 0 .35em}
+header p{max-width:66ch;margin:0 0 .7em}
+.phase{display:grid;grid-template-columns:minmax(230px,300px) 1fr;gap:clamp(18px,3vw,52px);align-items:center;padding-top:26px;padding-bottom:26px}
+.phase+.phase:not(.boss){border-top:1px solid #7a5a4355}
+h2{font:clamp(26px,2.7vw,40px)/1.1 Georgia,serif;color:var(--cream);margin:.1em 0 .4em}
+.num{font:19px Georgia,serif;color:var(--gold)}
+.boss .num{color:#ff8b77}
+.phase p{margin:0 0 .8em}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:15px}
+dt{color:var(--gold)}dd{margin:0}
+figure{margin:0;min-width:0}
+canvas{display:block;width:100%;border-radius:3px;background:#2f2748}
+ul{list-style:none;display:flex;margin:10px 0 0;padding:0;position:relative}
+li{flex:1;text-align:center;padding:0 7px;font-size:14px;line-height:1.35}
+li b{display:block;font:18px/1.2 Georgia,serif;color:var(--cream);margin-bottom:3px}
+li em{display:block;font:600 13px "Segoe UI",sans-serif;color:#ffb35c}
+li i{font:13px "Segoe UI",sans-serif;color:var(--jade);margin-left:6px}
+@media(max-width:860px){.phase{grid-template-columns:1fr}ul{flex-wrap:wrap}li{flex:1 0 40%;padding-bottom:9px}}
+</style>
+<header><h1>Ten phases until dawn</h1>
+<p>There is no countdown. Defeating foes fills the current phase, which takes about 1 minute to 1 minute 30 seconds. When it is full, everything left sinks back into the ground, you get four seconds to breathe, and a new group rises.</p>
+<p>Every foe belongs to one phase and never comes back. Phases 5 and 10 end with a boss and its own little minions. Defeat the Tollkeeper and the sun comes up.</p></header>
+<main></main>
+<script type="module">
+import * as T from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+// Study page. The first four foes are the game's own models, copied from index.html.
+const {sin,cos,hypot,max,min,abs,floor,round,PI}=Math;
+const clamp = (v, a, b) => max(a, min(b, v));
+const hash = (x, y, s) => { const n = sin(x*127.1+y*311.7+s*74.7)*43758.5453; return n-floor(n); };
+const tn = (x, y, f, s) => { const u = x/64*f, v = y/64*f, i = floor(u), j = floor(v), a = u-i, b = v-j, h = (p, q) => hash(p%f, q%f, s); return (h(i,j)*(1-a)+h(i+1,j)*a)*(1-b)+(h(i,j+1)*(1-a)+h(i+1,j+1)*a)*b; };
+function paint(fn) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), im = g.createImageData(64, 64);
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const c = fn(x, y); im.data.set([c[0], c[1], c[2], c[3] ?? 255], (y*64+x)*4); }
+  g.putImageData(im, 0, 0); const t = new T.CanvasTexture(cv);
+  t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.NearestFilter; t.minFilter = T.NearestMipmapLinearFilter; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+const shade = (c, k) => c.map(v => clamp(v*k, 0, 255));
+const masonry = (bw, bh, base, mortar, s) => (x, y) => {
+  const r = floor(y/bh), xx = (x+(r%2)*bw/2)%64, q = floor(xx/bw), u = xx%bw, v = y%bh, grit = .88+tn(x, y, 32, s)*.24;
+  if (u === 0 || v === bh-1) return shade(mortar, grit);
+  let k = (.8+hash(q, r, s)*.35)*grit; if (v === 0 || u === 1) k *= 1.22; if (v === bh-2 || u === bw-1) k *= .78;
+  if (hash(q, r, s+5) > .7 && abs(u-bw/2-round((tn(0, y, 16, s+2)-.5)*6)) < .6) k *= .55;
+  return shade(tn(x, y, 8, s+8)+(v < 3 ? .12 : 0) > .8 ? [86,98,66] : base, k);
+};
+const tex={wood: paint((x, y) => shade([124,90,74], ((x&15) === 0 ? .4 : .8+hash(x>>4,0,61)*.25)*(.75+tn(x,y>>2,32,62)*.5))),grain: paint((x, y) => { const k = 198+tn(x,y,16,71)*38+hash(x,y,72)*20; return [k,k,k]; }),flag: paint(masonry(16, 16, [150,138,134], [66,62,60], 21)),};
+for(const k in tex){tex[k].magFilter=T.LinearFilter;tex[k].minFilter=T.LinearMipmapLinearFilter}
+const mats={};for(const k in tex)mats[k]=new T.MeshLambertMaterial({map:tex[k],vertexColors:true});mats.glow=new T.MeshBasicMaterial({vertexColors:true});
+const cc = {}, rgb = h => Array.isArray(h) ? h : cc[h] ??= new T.Color(h).toArray();
+const V3 = (x, y, z) => new T.Vector3(x, y, z);
+const FACES = [['z','y',[1,0,1],[1,0,0],[1,1,0],[1,1,1]], ['z','y',[0,0,0],[0,0,1],[0,1,1],[0,1,0]], ['x','y',[0,0,1],[1,0,1],[1,1,1],[0,1,1]], ['x','y',[1,0,0],[0,0,0],[0,1,0],[1,1,0]], ['x','z',[0,1,1],[1,1,1],[1,1,0],[0,1,0]], ['x','z',[0,0,0],[1,0,0],[1,0,1],[0,0,1]]];
+const va = V3(), vb = V3(), vn = V3(), eul = new T.Euler(), bm = new T.Matrix4();
+class Batch {
+  constructor() { this.m = {}; this.at = new T.Matrix4(); }
+  quad(t, p, uv, col, out) { // p: four corners in order; out: the side it should face
+    const b = this.m[t] ??= { p:[], n:[], u:[], c:[] };
+    vn.crossVectors(va.subVectors(p[1], p[0]), vb.subVectors(p[2], p[0]));
+    if (vn.lengthSq() < 1e-9) vn.crossVectors(va.subVectors(p[2], p[0]), vb.subVectors(p[3], p[0]));
+    vn.normalize(); const flip = out && vn.dot(out) < 0; if (flip) vn.negate();
+    for (const k of flip ? [0,2,1,0,3,2] : [0,1,2,0,2,3]) { b.p.push(p[k].x, p[k].y, p[k].z); b.n.push(vn.x, vn.y, vn.z); b.u.push(uv[k][0], uv[k][1]); b.c.push(...col[k]); }
+  }
+  box(t, x, y, z, w, h, d, col=0xffffff, { rx=0, ry=0, rz=0, tx=1, tz=1, ao=.72, uv=4 }={}) { // x,z centre, y bottom; tx,tz taper the top
+    bm.makeRotationFromEuler(eul.set(rx, ry, rz)).setPosition(x, y, z).premultiply(this.at);
+    const c = rgb(col), lo = t === 'glow' ? c : c.map(v => v*ao), size = { x:w/uv, y:h/uv, z:d/uv };
+    for (const [a, b, ...f] of FACES) this.quad(t, f.map(([i, j, k]) => V3((i-.5)*w*(j ? tx : 1), j*h, (k-.5)*d*(j ? tz : 1)).applyMatrix4(bm)), [[0,0],[size[a],0],[size[a],size[b]],[0,size[b]]], f.map(v => v[1] ? c : lo));
+    return this;
+  }
+  geo(t) { const b = this.m[t], g = new T.BufferGeometry(); for (const [k, a, n] of [['position','p',3],['normal','n',3],['uv','u',2],['color','c',3]]) g.setAttribute(k, new T.Float32BufferAttribute(b[a], n)); return g; }
+  addTo(parent) { for (const t in this.m) { const m = new T.Mesh(this.geo(t), mats[t]); m.castShadow = m.receiveShadow = t !== 'glow'; parent.add(m); } return parent; }
+}
+const EMBER = [1.7,.5,.09], SICK = [.12,1.0,.5], PALE = 0xd8cfe0, DIM = 0xb9b0c4, IRON = 0x3a3040, BRASS = 0xb98a45;
+const G = (b, x, y, z, w, h, d, c, o={}) => b.box('grain', x, y, z, w, h, d, c, { uv:1.6, ...o });
+const S1 = 0x6f677c, S2 = 0x9a92a8, S3 = 0xa49bb2, S4 = 0x4d4659, MOSS = 0x566045, BARK = 0x55424f, BONE = 0xd8ccb0;
+const HIDE=0x503034;
+const ROT = 0x7d8a6c, ROT2 = 0x5f6b58, WAX = 0xe6d9b8, WAX2 = 0xcbb98f, PINE = 0x7a5140;
+const limb = (pivot, swing, fn, base=0) => ({ pivot, swing, base, fn });
+const MODEL = {
+  wizard:[
+    limb([0,0,0],0,b=>{
+      G(b,0,.09,0,1.04,1.32,.84,0x452056,{tx:.58,tz:.55});
+      G(b,0,.1,0,1.06,.09,.85,BRASS);
+      G(b,0,.98,0,.8,.14,.61,BRASS);
+      G(b,0,1.32,0,1.02,.24,.67,0x8b427f,{tx:.74});
+      G(b,0,1.48,0,.62,.53,.55,0x170e29);
+      for(const x of [-.13,.13])b.box('glow',x,1.73,.29,.11,.064,.045,[3,.15,1.15]);
+      G(b,0,1.91,0,1.34,.105,1.1,0x391944);
+      G(b,0,2,0,.83,.52,.78,0x652d78,{tx:.48,tz:.48});
+      G(b,0,2.04,0,.84,.1,.78,BRASS);
+      G(b,0,2.49,0,.42,.39,.39,0x52235f,{tx:.06,tz:.06,rz:.43});
+      b.box('glow',0,1.32,.35,.14,.17,.09,[2,.04,.7]);
+    }),
+    ...[-1,1].map(side=>limb([side*.45,1.41,.04],side*.21,b=>{
+      G(b,0,-.6,0,.34,.65,.39,0x713380,{tx:.72,tz:.7});
+      G(b,0,-.62,0,.35,.1,.4,BRASS);G(b,0,-.78,0,.19,.17,.2,BONE);
+      if(side===1){
+        G(b,0,-1.15,0,.085,1.81,.085,0x824a36,{rx:.22});
+        G(b,0,.54,.37,.24,.15,.24,BRASS);
+        b.box('glow',0,.69,.4,.21,.34,.21,[2,.06,.84],{tx:.15,tz:.15});
+      }
+    },side===1?-.23:-.55))
+  ],
+  slab: [
+    limb([0,.75,0], 0, b => { G(b,0,0,0, .5,.3,.32, 0x4a4152); G(b,0,.25,.03, .56,.55,.36, ROT, { rx:.3 }); for (const y of [.36,.5,.64]) G(b,0,y,.27+y*.12, .34,.05,.06, BONE); G(b,0,.75,.3, .4,.4,.4, 0xb7bd98); G(b,0,.7,.45, .26,.1,.16, 0x8f9676); G(b,0,1.1,.26, .42,.1,.42, 0x4a4152);
+      b.box('glow',-.1,.9,.49, .09,.09,.05, SICK).box('glow',.1,.9,.49, .09,.09,.05, SICK); G(b,0,.1,-.32, .74,1,.18, S2, { rx:.22 }); G(b,0,1.08,-.1, .54,.16,.18, S2, { rx:.22, tx:.6 }); G(b,0,.6,-.34, .34,.07,.06, S4); G(b,0,.4,-.36, .4,.05,.06, S4); G(b,0,.35,.24, .62,.07,.06, HIDE, { rz:.5 }); }),
+    limb([-.36,1.4,.2], .35, b => { G(b,0,-.7,0, .15,.72,.16, ROT2); G(b,0,-.84,0, .17,.17,.12, BONE); }, -1.25), limb([.36,1.4,.2], -.35, b => { G(b,0,-.7,0, .15,.72,.16, ROT2); G(b,0,-.84,0, .17,.17,.12, BONE); }, -1),
+    limb([-.15,.78,0], .75, b => { G(b,0,-.78,0, .18,.78,.2, 0x4a4152); G(b,0,-.78,.07, .2,.12,.32, BONE); }), limb([.15,.78,0], -.75, b => { G(b,0,-.78,0, .18,.78,.2, 0x4a4152); G(b,0,-.78,.07, .2,.12,.32, BONE); })],
+  wick: [
+    limb([0,.28,0], 0, b => { G(b,0,0,0, .5,.6,.5, WAX, { tx:.85, tz:.85 }); G(b,0,.56,0, .52,.1,.52, WAX2); for (const [x,z,h] of [[.22,.1,.35],[-.23,-.05,.28],[.05,.23,.2],[-.1,-.23,.4]]) G(b,x,.6-h,z, .1,h,.1, 0xf2e8cc); G(b,-.1,.3,.22, .1,.14,.06, 0x1a1220); G(b,.1,.3,.22, .1,.14,.06, 0x1a1220); G(b,0,.14,.23, .16,.07,.06, 0x1a1220); G(b,0,.64,0, .05,.14,.05, 0x1a1220);
+      b.box('glow',0,.74,0, .24,.22,.24, EMBER).box('glow',0,.94,0, .15,.22,.15, [2,1.1,.3],{ tx:.2, tz:.2 }); }),
+    limb([-.13,.3,0], 1.1, b => G(b,0,-.3,.03, .13,.3,.2, WAX2)), limb([.13,.3,0], -1.1, b => G(b,0,-.3,.03, .13,.3,.2, WAX2))],
+  casket: [
+    limb([0,.7,0], 0, b => { b.box('wood',0,0,0, 1.15,1.5,.8,0xffffff,{ tx:1.4, uv:2 }).box('wood',0,1.5,0, 1.61,.9,.8,0xffffff,{ tx:.6, uv:2 }); G(b,0,.15,.41, .8,2,.05, 0x1a1220); b.box('wood',.5,.1,.62, 1,2.1,.12,0xc0a8a0,{ ry:-.7, uv:2 }); for (const y of [.25,1.2,1.95]) G(b,0,y,-.02, 1.56-(y === .25)*.3,.12,.86, IRON);
+      b.box('glow',-.22,1.55,.44, .16,.2,.05, SICK).box('glow',.16,1.5,.44, .16,.2,.05, SICK); for (let k = 0; k < 4; k++) G(b,-.24+k*.15,1.1,.43, .08,.16,.06, BONE); G(b,0,2.4,0, .16,.6,.16, BRASS); G(b,0,2.68,0, .5,.14,.16, BRASS); }),
+    limb([-.95,2,0], .4, b => { G(b,0,-.2,0, .5,.36,.5, IRON); G(b,0,-1.1,0, .28,.95,.3, PINE); G(b,0,-1.5,0, .48,.48,.48, IRON); }, -.35), limb([.95,2,0], -.4, b => { G(b,0,-.2,0, .5,.36,.5, IRON); G(b,0,-1.1,0, .28,.95,.3, PINE); G(b,0,-1.5,0, .48,.48,.48, IRON); }, -.35),
+    limb([-.34,.75,0], .5, b => { G(b,0,-.75,0, .34,.78,.38, PINE); G(b,0,-.75,.08, .42,.2,.58, IRON); }), limb([.34,.75,0], -.5, b => { G(b,0,-.75,0, .34,.78,.38, PINE); G(b,0,-.75,.08, .42,.2,.58, IRON); })],
+};
+// New foes. Same parts list as the game's MODEL: [pivot], swing, build, resting angle. +Z faces forward.
+const VERD=0x5d7f70, VERD2=0x3f5a52, RUST=0x8a4b32, MIST=0xa9bccb, MIST2=0x7489a0, PALE_FIRE=[.08,.62,1.15], RED=[1.15,.03,.02];
+MODEL.hound=[
+  limb([0,.64,0],0,b=>{
+    G(b,0,-.02,.24,.44,.46,.62,0x4a4152,{tx:.7});
+    for(const z of [.02,.22,.42])for(const s of [-1,1])G(b,s*.2,.02,z,.07,.36,.08,BONE,{rz:s*.18});
+    G(b,0,.02,-.32,.3,.32,.62,0x3d3546,{tx:.7});
+    for(let i=0;i<6;i++)G(b,0,.38-i*.012,.5-i*.2,.09,.2-.012*i,.1,BONE,{tx:.3,tz:.3,rx:-.4});
+    G(b,0,.18,.58,.26,.34,.34,0x4a4152,{rx:.5});
+    G(b,0,.3,.82,.34,.32,.36,BONE,{tx:.8,tz:.85});
+    G(b,0,.32,1.09,.2,.17,.32,BONE,{tx:.8});G(b,0,.2,1.05,.17,.08,.3,0xb7a988,{rx:.22});
+    for(const s of [-1,1]){
+      for(const z of [1.08,1.19])G(b,s*.075,.25,z,.035,.09,.035,0xfff3d6,{tx:.4,tz:.4});
+      G(b,s*.13,.58,.74,.1,.26,.08,0x3d3546,{tx:.2,rx:-.35,rz:-s*.2});
+      b.box('glow',s*.105,.47,.985,.08,.075,.05,RED);
+    }
+    for(let i=0;i<4;i++)G(b,0,.24+i*.09,-.66-i*.15,.09-.012*i,.09,.2,BONE,{rx:.5});
+    G(b,0,.12,.63,.32,.09,.34,RUST,{rx:.5});
+  }),
+  ...[[-.18,.4,1],[.18,.4,-1],[-.15,-.45,-1],[.15,-.45,1]].map(([x,z,s])=>limb([x,.68,z],s*.85,b=>{
+    G(b,0,-.36,0,.13,.4,.17,0x3d3546,{tx:1.25,tz:1.3});G(b,0,-.66,-.03,.085,.34,.1,BONE);G(b,0,-.68,.05,.14,.09,.23,BONE);
+  }))
+];
+MODEL.shade=[
+  limb([0,.3,0],0,b=>{
+    G(b,0,.02,0,.94,1.25,.7,MIST2,{tx:.55,tz:.6});
+    [[-.34,.1,.5],[-.1,.24,.66],[.15,.2,.56],[.36,.05,.44],[-.22,-.24,.6],[.05,-.27,.72],[.3,-.2,.48]].forEach(([x,z,h])=>G(b,x,.1-h,z,.2,h,.09,MIST,{tx:1.3}));
+    G(b,0,.95,0,.86,.36,.56,MIST,{tx:.62});
+    G(b,0,1.24,.02,.56,.56,.54,MIST,{tx:.72,tz:.7});G(b,0,1.72,-.1,.3,.3,.32,MIST2,{tx:.1,tz:.1,rx:-.55});
+    G(b,0,1.28,.27,.36,.38,.06,0x0d1420,{tx:.7});
+    for(const s of [-1,1])b.box('glow',s*.085,1.44,.305,.075,.115,.03,PALE_FIRE);
+    b.box('glow',0,1.3,.31,.1,.09,.02,[.12,.5,.8]);
+    b.box('glow',0,.72,.29,.09,.3,.05,PALE_FIRE,{tx:.3});G(b,0,.6,.3,.34,.05,.06,IRON,{rz:.35});G(b,0,1.02,.28,.34,.05,.06,IRON,{rz:-.35});
+  }),
+  ...[-1,1].map(s=>limb([s*.4,1.44,.06],s*.18,b=>{
+    G(b,0,-.62,0,.34,.66,.34,MIST,{tx:.55,tz:.55});G(b,0,-.82,.02,.12,.26,.1,BONE);
+    for(const x of [-.05,0,.05])G(b,x,-.98,.03,.03,.2,.04,BONE);
+    for(let i=0;i<3;i++)G(b,0,-.78-i*.13,-.07,.08,.1,.06,IRON,{ry:i%2?.8:0});
+  },-1.05))
+];
+MODEL.guard=[
+  limb([0,.86,0],0,b=>{
+    G(b,0,-.18,0,.62,.3,.46,VERD2,{tx:.9});G(b,0,.08,0,.62,.66,.46,VERD,{tx:1.25,tz:1.1});G(b,0,.08,0,.66,.1,.5,RUST);
+    G(b,0,.36,.25,.3,.3,.05,BRASS,{tx:.6});
+    for(const s of [-1,1]){G(b,s*.47,.56,0,.38,.27,.5,VERD2,{tx:.7,tz:.75});G(b,s*.47,.52,0,.41,.07,.53,BRASS);}
+    G(b,0,.78,.02,.44,.5,.46,VERD,{tx:.82,tz:.82});G(b,0,.98,.25,.37,.09,.05,0x120c16);
+    for(const s of [-1,1])b.box('glow',s*.085,1,.272,.09,.045,.03,EMBER);
+    G(b,0,.78,.25,.07,.44,.06,BRASS);G(b,0,1.25,-.02,.09,.24,.4,RUST,{tz:.5});
+  }),
+  limb([-.5,1.5,.12],.08,b=>{ // tower shield
+    G(b,0,-.5,0,.19,.55,.21,VERD2);G(b,.14,-1.2,.32,.98,1.36,.1,IRON,{tx:.94});G(b,.14,-1.13,.36,.84,1.22,.1,VERD,{tx:.94});
+    for(const y of [-1.02,-.02])G(b,.14,y,.42,.9,.08,.07,BRASS);
+    G(b,.14,-.78,.45,.4,.36,.06,BRASS,{tx:.6});G(b,.14,-.83,.45,.48,.08,.07,BRASS);G(b,.14,-.42,.45,.12,.1,.06,BRASS);
+    G(b,-.12,-.5,.45,.06,.5,.03,0x20161c,{rz:.4});
+  }),
+  limb([.52,1.5,.02],-.4,b=>{
+    G(b,0,-.5,0,.19,.55,.21,VERD2);G(b,0,-.68,0,.21,.22,.23,IRON);
+    G(b,0,-.62,.5,.075,.075,1.05,0x5a3a30);G(b,0,-.74,1.02,.31,.31,.31,IRON);
+    for(const [x,y] of [[-.2,-.63],[.2,-.63],[0,-.4],[0,-.84]])G(b,x,y,1.02,.11,.11,.11,BONE);
+  },-.35),
+  ...[-1,1].map(s=>limb([s*.19,.86,0],s*-.6,b=>{G(b,0,-.8,0,.24,.8,.27,VERD2,{tx:1.1});G(b,0,-.45,.12,.25,.2,.09,VERD);G(b,0,-.86,.08,.29,.16,.44,IRON);}))
+];
+// The Pallbearer: the risen coffin at 1.9 times the size, carrying a stack of the dead.
+MODEL.pallbearer=[
+  limb([0,.7,0],0,b=>{
+    MODEL.casket[0].fn(b);
+    for(const [y,w,rz] of [[2.15,1.7,.07],[2.62,1.45,-.09]]){
+      b.box('wood',0,y,-.78,w,.42,.62,0xc0a0a0,{uv:2,rz});for(const x of [-.5,.5])G(b,x*w*.9,y-.02,-.78,.1,.47,.67,IRON,{rz});
+    }
+    for(const s of [-1,1]){G(b,s*.5,1.1,-.5,.07,1.75,.07,IRON,{rx:-.13});G(b,s*.68,2.3,.05,.3,.5,.3,BONE,{tx:.3,tz:.3,rz:-s*.5});}
+    b.box('glow',0,.25,.445,.52,.62,.03,EMBER,{tx:.75});for(const x of [-.14,.05,.2])G(b,x,.2,.47,.045,.72,.03,0x1a1220);
+  }),...MODEL.casket.slice(1)
+];
+// The Tollkeeper: a robed giant whose head is a cracked bell.
+MODEL.tollkeeper=[
+  limb([0,.55,0],0,b=>{
+    G(b,0,-.5,0,1.3,1.75,1,0x3a1622,{tx:.62,tz:.62});G(b,0,-.5,0,1.36,.12,1.06,BRASS);
+    for(const [x,h] of [[-.42,.5],[-.14,.72],[.16,.6],[.44,.45]])G(b,x,-.38,.47,.2,h,.05,0x5d2030,{rx:-.17,tx:.7});
+    G(b,0,.4,.36,.5,.12,.2,BRASS);b.box('glow',0,.42,.47,.13,.13,.04,EMBER);
+    G(b,0,.92,0,1.36,.4,.76,0x5d2030,{tx:.72});
+    for(const s of [-1,1]){G(b,s*.6,1.1,0,.46,.3,.62,IRON,{tx:.6,tz:.7,rz:-s*.18});for(const z of [-.16,.14])G(b,s*.68,1.32,z,.1,.34,.1,BONE,{tx:.2,tz:.2,rz:-s*.35});}
+    G(b,0,1.22,.02,.5,.4,.46,0x120a12);
+    for(const s of [-1,1])b.box('glow',s*.14,1.42,.32,.13,.09,.05,[2.6,.9,.12]);
+    // The bell sits low over the eyes.
+    G(b,0,1.52,0,1.24,.15,1.16,BRASS);G(b,0,1.66,0,1.06,.42,1,0x9a6d3a,{tx:.8,tz:.8});G(b,0,2.07,0,.85,.4,.8,BRASS,{tx:.72,tz:.72});G(b,0,1.95,0,.95,.07,.9,0xdcae62);
+    G(b,0,2.46,0,.6,.13,.56,0x9a6d3a,{tx:.55,tz:.55});G(b,-.12,2.56,0,.08,.27,.12,BRASS);G(b,.12,2.56,0,.08,.27,.12,BRASS);G(b,0,2.78,0,.34,.09,.13,BRASS);
+    [[.3,1.52,.585,.1,.2,.5],[.2,1.66,.55,.08,.24,-.15],[.24,1.84,.505,.07,.22,.6],[.11,1.98,.46,.05,.28,-.1],[.33,1.84,.5,.045,.24,-.8]].forEach(([x,y,z,w,h,rz])=>b.box('glow',x,y,z,w,h,.05,EMBER,{rz,rx:-.16}));
+    for(let i=0;i<5;i++)G(b,-.42+i*.21,.82-.07*Math.sin(i/4*PI),.42,.13,.09,.08,IRON,{ry:i%2?.7:0});
+  }),
+  limb([-.66,1.72,.05],.2,b=>{
+    G(b,0,-.72,0,.42,.76,.44,0x5d2030,{tx:.6,tz:.6});G(b,0,-.74,0,.45,.1,.47,BRASS);G(b,0,-1.02,0,.15,.32,.15,BONE);
+    G(b,0,-1.2,.03,.25,.2,.17,BONE);for(const x of [-.09,0,.09])G(b,x,-1.4,.08,.05,.24,.06,BONE);
+    for(let i=0;i<3;i++)G(b,0,-1.55-i*.16,.04,.1,.13,.07,IRON,{ry:i%2?.9:0});G(b,0,-2.0,.04,.24,.17,.24,BRASS,{tx:.55,tz:.55});b.box('glow',0,-2.03,.04,.1,.05,.1,EMBER);
+  },-.5),
+  limb([.66,1.72,.05],-.2,b=>{ // clapper maul
+    G(b,0,-.72,0,.42,.76,.44,0x5d2030,{tx:.6,tz:.6});G(b,0,-.74,0,.45,.1,.47,BRASS);G(b,0,-1.02,0,.15,.32,.15,BONE);G(b,0,-1.18,0,.24,.2,.24,BONE);
+    G(b,0,-1.12,.25,.1,.1,1.9,0x5a3a30);G(b,0,-1.3,1.2,.46,.46,.5,IRON);G(b,0,-1.33,1.2,.52,.52,.12,BRASS);b.box('glow',0,-1.2,1.455,.2,.2,.03,EMBER);
+  },-.3)
+];
+// ---- One pair per phase, never repeated ----
+const INK=0x120c16, CLOTH=0x4a4152, FLAME=[1.5,.52,.07], BREW=[.09,.5,.03], MOLD=0x6d7f4a, ROBE=0x6b4a34, ROBE2=0x4d3428, FUR=0x54453f, SKINB=0x6f8a5e, GARG=0x77748a, GARG2=0x55526a, LEAF=0x4c5a3a, HAFT=0x5a3a30;
+const flap=(pivot,swing,fn,base)=>Object.assign(limb(pivot,swing,fn,base),{axis:'z'}); // wings beat around z
+const skull=(b,x,y,z,k,eye)=>{G(b,x,y+.1*k,z,.36*k,.3*k,.38*k,BONE,{tx:.88,tz:.9});G(b,x,y,z+.05*k,.24*k,.13*k,.26*k,0xb7a988);for(const s of [-1,1]){G(b,x+s*.085*k,y+.17*k,z+.185*k,.1*k,.1*k,.03*k,INK);b.box('glow',x+s*.085*k,y+.195*k,z+.2*k,.05*k,.05*k,.02*k,eye);}};
+// I. Half a skeleton, hauling itself along by its arms.
+MODEL.crawler=[
+  limb([0,.34,.1],0,b=>{
+    G(b,0,.02,0,.2,.16,.86,0xb7a988,{rx:-.16});
+    for(let i=0;i<4;i++)for(const s of [-1,1])G(b,s*.17,-.08+i*.035,-.14+i*.15,.07,.24,.07,BONE,{rz:s*.35});
+    G(b,0,.17,.32,.66,.13,.2,BONE);for(let i=0;i<5;i++)G(b,Math.sin(i*1.3)*.05,-.13-i*.025,-.46-i*.15,.12-.014*i,.11,.12,BONE);
+    G(b,0,.24,.02,.5,.07,.56,CLOTH,{rx:-.18,tx:.7});skull(b,0,.2,.56,1,SICK);
+  }),
+  ...[-1,1].map(s=>limb([s*.36,.5,.4],s*.55,b=>{G(b,0,-.06,.16,.1,.1,.42,BONE,{rx:-.2});G(b,s*.02,-.42,.36,.1,.46,.1,BONE);G(b,s*.02,-.49,.44,.2,.07,.25,BONE);for(const x of [-.07,0,.07])G(b,s*.02+x,-.49,.6,.035,.06,.14,BONE);}))
+];
+// II. A monk with a candle crown and a lantern on a crook.
+MODEL.monk=[
+  limb([0,.1,0],0,b=>{
+    G(b,0,0,0,.92,1.3,.76,ROBE,{tx:.62,tz:.62});G(b,0,.62,0,.72,.09,.6,0xd8c08a);G(b,.2,.2,.33,.07,.46,.05,0xd8c08a);
+    G(b,0,1.16,0,.8,.24,.56,ROBE2,{tx:.7});G(b,0,1.34,.02,.52,.5,.5,ROBE,{tx:.75,tz:.75});G(b,0,1.38,.26,.34,.34,.05,INK,{tx:.8});
+    for(const s of [-1,1])b.box('glow',s*.08,1.52,.29,.06,.05,.02,EMBER);
+    for(let i=0;i<5;i++){const a=(i-2)*.75,x=.23*sin(a),z=.23*cos(a)-.02,h=.2+.05*(i%2);G(b,x,1.8,z,.09,h,.09,WAX);b.box('glow',x,1.8+h,z,.07,.13,.07,FLAME,{tx:.2,tz:.2});}
+    G(b,0,1.77,0,.56,.06,.54,WAX2);
+  }),
+  limb([-.42,1.32,.04],.3,b=>{G(b,0,-.52,0,.26,.56,.3,ROBE,{tx:.7});G(b,0,-.64,0,.13,.14,.13,BONE);},-.5),
+  limb([.44,1.32,.04],-.14,b=>{
+    G(b,0,-.52,0,.26,.56,.3,ROBE,{tx:.7});G(b,0,-.64,0,.13,.14,.13,BONE);
+    // crook runs along the forearm's forward axis
+    G(b,0,-.6,-.72,.07,.07,1.95,HAFT);G(b,0,-.85,1.2,.07,.3,.07,HAFT);
+    G(b,0,-1.02,1.02,.3,.32,.3,IRON,{tx:.8,tz:.8});b.box('glow',0,-.99,1.02,.325,.22,.2,FLAME);b.box('glow',0,-.99,1.02,.2,.22,.325,FLAME);G(b,0,-.72,1.02,.36,.09,.36,BRASS,{tx:.4,tz:.4});
+  },-.9),
+];
+// III. A spellbook that flies on its own covers.
+MODEL.tome=[
+  limb([0,1.25,0],0,b=>{
+    G(b,0,-.35,-.1,.13,.76,.12,0x7a2744);for(const y of [-.3,-.02,.26])G(b,0,y,-.13,.17,.06,.13,BRASS);
+    b.box('glow',0,-.06,.06,.17,.19,.05,[2,.06,.84]);G(b,0,-.1,.03,.26,.27,.06,INK);
+    for(let i=0;i<4;i++)G(b,(i-1.5)*.1,-.52-.05*(i%2),.03,.07,.2,.03,0xfff3d6,{tx:1,tz:.2,rz:(i-1.5)*.12});
+    G(b,.03,-.78,-.08,.07,.46,.02,0xc02542);
+  }),
+  ...[-1,1].map(s=>flap([s*.05,1.25,-.06],s*.55,b=>{
+    G(b,s*.33,-.42,-.03,.64,.88,.05,0x7a2744);for(const y of [-.42,.36])G(b,s*.58,y,-.02,.15,.12,.075,BRASS);
+    for(let i=0;i<3;i++)G(b,s*(.29-.02*i),-.36,.03+i*.045,.54-.05*i,.76,.035,i%2?0xd9c9a4:0xf0e4c4,{ry:-s*.09*i});
+    for(let i=0;i<4;i++)G(b,s*.28,.24-i*.15,.145,.3,.03,.02,0x5a2442);
+    b.box('glow',s*.27,-.02,.15,.15,.15,.02,[1.6,.05,.7],{tx:.4});
+  },s*-.12))
+];
+// IV. An antlered hunter with a crossbow.
+MODEL.huntsman=[
+  limb([0,.86,0],0,b=>{
+    G(b,0,-.1,0,.46,.22,.34,HAFT);G(b,0,.08,0,.5,.6,.36,LEAF,{tx:1.2});G(b,0,.1,0,.56,.09,.42,BRASS);G(b,0,.24,.17,.12,.6,.06,HAFT,{rz:.62});
+    G(b,0,.56,-.05,.78,.2,.5,0x3b2c30,{tx:.6});G(b,0,-.36,-.24,.66,1.06,.09,0x3b2c30,{rx:.12,tx:.8});
+    skull(b,0,.76,.06,1.05,RED);G(b,0,.82,.33,.17,.13,.24,BONE,{tx:.8});
+    for(const s of [-1,1]){G(b,s*.17,1.12,.02,.075,.42,.075,0xc9b48c,{rz:-s*.65});G(b,s*.4,1.36,.02,.065,.44,.065,0xc9b48c,{rz:-s*.12});G(b,s*.33,1.32,.05,.055,.28,.055,0xc9b48c,{rz:s*.3,rx:.5});G(b,s*.44,1.6,.02,.05,.24,.05,0xc9b48c,{rz:-s*.8});}
+    G(b,-.2,.3,-.3,.2,.62,.18,HAFT,{rz:.3});for(let i=0;i<3;i++)G(b,-.42+i*.07,.86,-.3,.03,.2,.03,BONE,{rz:.3});
+  }),
+  limb([-.38,1.42,.04],.05,b=>{G(b,0,-.52,0,.15,.56,.17,LEAF);G(b,0,-.64,0,.13,.14,.14,BONE);},-1.25),
+  limb([.38,1.42,.04],-.05,b=>{
+    G(b,0,-.52,0,.15,.56,.17,LEAF);G(b,0,-.64,0,.13,.14,.14,BONE);
+    G(b,-.16,-1.3,.1,.12,1.0,.15,0xa8703f);G(b,-.16,-1.14,.18,1.1,.12,.12,BRASS);for(const s of [-1,1])G(b,-.16+s*.56,-1.04,.18,.1,.3,.1,0xdcae62,{rz:-s*.3});G(b,-.16,-1.34,.19,.045,.66,.045,BONE);b.box('glow',-.16,-1.42,.19,.08,.12,.08,RED,{tx:1.4});
+  },-1.2),
+  ...[-1,1].map(s=>limb([s*.15,.86,0],s*-.75,b=>{G(b,0,-.5,0,.18,.5,.2,0x3b2c30);G(b,0,-.84,0,.1,.38,.12,BONE);G(b,0,-.86,.07,.19,.14,.34,HAFT);}))
+];
+// V. A gravedigger with a spade as tall as he is.
+MODEL.digger=[
+  limb([0,.7,0],0,b=>{
+    G(b,0,-.1,0,.8,.92,.62,0x5b5148,{tx:1.08,tz:.9});G(b,0,-.02,.29,.5,.72,.07,HAFT,{tx:.8});G(b,0,.02,0,.86,.1,.66,0x2f2529);G(b,.3,-.2,.33,.13,.26,.1,BRASS);
+    G(b,0,.72,-.06,.98,.28,.66,0x463d3c,{tx:.7});G(b,0,.86,.24,.42,.42,.4,0xb7bd98);G(b,0,.8,.44,.32,.16,.1,0xa49a80);
+    for(const s of [-1,1])b.box('glow',s*.1,1.1,.445,.08,.07,.03,SICK);G(b,0,1.02,.47,.1,.12,.1,0x9aa07e);
+    G(b,0,1.24,.22,.74,.07,.7,INK);G(b,0,1.3,.2,.48,.3,.46,0x2b2230,{tx:.86,tz:.86});G(b,0,1.31,.2,.5,.08,.48,0x75172e);
+  }),
+  limb([-.56,1.5,.04],.3,b=>{G(b,0,-.68,0,.26,.72,.28,0x5b5148);G(b,0,-.86,0,.24,.22,.24,0xb7bd98);},-.8),
+  limb([.56,1.5,.04],-.12,b=>{
+    G(b,0,-.68,0,.26,.72,.28,0x5b5148);G(b,0,-.86,0,.24,.22,.24,0xb7bd98);
+    G(b,.06,-1.42,.12,.09,2.1,.09,0x8a5a3c);G(b,.06,.62,.12,.56,.5,.08,0x9a97a4,{tx:1.06});G(b,.06,1.12,.12,.59,.2,.07,0xc8c6d0,{tx:.45});G(b,.06,.72,.17,.34,.3,.06,0x4c3830,{tx:.7});G(b,.06,.5,.12,.16,.16,.13,IRON);
+  },-.16),
+  ...[-1,1].map(s=>limb([s*.22,.72,0],s*-.6,b=>{G(b,0,-.7,0,.28,.72,.32,0x3d3436);G(b,0,-.72,.07,.32,.24,.48,INK);}))
+];
+// VI. A drowned bride in black, beside the pale shade.
+MODEL.widow=[
+  limb([0,.2,0],0,b=>{
+    G(b,0,0,0,1.3,.95,1.1,0x1d1826,{tx:.36,tz:.38});G(b,0,.0,0,1.31,.05,1.11,0x4a4060);G(b,0,.86,0,.46,.62,.34,0x2a2336,{tx:1.2});
+    for(const s of [-1,1])G(b,s*.3,1.28,0,.24,.2,.32,0x2a2336,{tx:.6});
+    G(b,0,1.46,0,.14,.16,.14,0xc3cbd6);G(b,0,1.58,.02,.34,.4,.34,0xd5dce4,{tx:.95});
+    for(const s of [-1,1]){G(b,s*.085,1.77,.185,.1,.12,.03,INK);b.box('glow',s*.085,1.72,.2,.035,.17,.02,PALE_FIRE);}
+    G(b,0,1.62,.185,.12,.13,.03,INK);
+    G(b,0,1.94,-.02,.5,.1,.46,0x3a3149);G(b,0,.7,-.24,.74,1.3,.08,0x4a4060,{rx:.13,tx:.62});for(const s of [-1,1])G(b,s*.25,1.1,-.03,.07,.92,.4,0x4a4060,{tz:.9});
+    for(let i=0;i<5;i++)G(b,(i-2)*.11,2.02,.08-.05*abs(i-2),.055,.22-.04*abs(i-2),.055,0xb8c4d4,{tx:.2,tz:.2});
+    for(const [x,y] of [[-.13,1.02],[.02,.95],[.12,1.1]])G(b,x,y,.23,.1,.1,.09,0xa02a44);
+  }),
+  ...[-1,1].map(s=>limb([s*.34,1.58,.02],s*.14,b=>{G(b,0,-.56,0,.13,.58,.14,0x2a2336,{tx:1.2});G(b,0,-.78,0,.09,.24,.09,0xc3cbd6);for(const x of [-.04,0,.04])G(b,x,-.98,.02,.024,.22,.03,0xc3cbd6);G(b,0,-.62,-.05,.32,.36,.05,0x4a4060,{tx:.5});},-1.35))
+];
+// VII. The guard's partner: a lancer who charges in a straight line.
+MODEL.lancer=[
+  limb([0,.92,0],0,b=>{
+    G(b,0,-.16,0,.5,.28,.38,VERD2);G(b,0,.08,0,.5,.62,.38,VERD,{tx:1.3,tz:1.15});G(b,0,.08,0,.55,.09,.43,0x75172e);G(b,0,-.42,.2,.3,.56,.05,0x75172e,{tx:1.1});
+    G(b,0,.3,.21,.09,.36,.05,BRASS);for(const s of [-1,1])G(b,s*.4,.56,0,.28,.2,.4,VERD2,{tx:.6,tz:.8,rz:-s*.15});
+    G(b,0,.74,.02,.36,.46,.4,VERD,{tx:.7,tz:.8});G(b,0,.84,.22,.3,.24,.16,VERD2,{tx:.5,tz:.3});G(b,0,1.02,.23,.31,.05,.05,INK);b.box('glow',0,1.025,.262,.2,.035,.02,EMBER);
+    G(b,0,1.18,-.06,.09,.42,.12,0xc02542,{tz:2.2});G(b,0,1.26,-.26,.08,.4,.2,0xc02542,{rx:.7});
+    G(b,-.36,.86,-.24,.045,1.1,.045,HAFT);G(b,-.62,1.5,-.24,.5,.42,.03,0x9a2238);G(b,-.62,1.6,-.22,.16,.2,.03,BRASS,{tx:.5});
+  }),
+  limb([-.44,1.6,.02],.35,b=>{G(b,0,-.5,0,.17,.54,.19,VERD2);G(b,0,-.68,0,.18,.2,.2,IRON);},-.35),
+  limb([.44,1.6,.02],-.06,b=>{
+    G(b,0,-.5,0,.17,.54,.19,VERD2);G(b,0,-.68,0,.18,.2,.2,IRON);
+    // The lance crosses the fist, so the lowered arm points it forward.
+    G(b,.02,-.62,.02,.42,.1,.42,BRASS,{tx:.5,tz:.5});G(b,.02,-1.25,.02,.15,.66,.15,0xd8ccb0,{tx:1.5,tz:1.5});G(b,.02,-1.95,.02,.09,.72,.09,0x75172e,{tx:1.6,tz:1.6});G(b,.02,-2.35,.02,.03,.42,.03,0xc8c6d0,{tx:3,tz:3});G(b,.02,-.5,.02,.11,.62,.11,HAFT);
+  },-1.32),
+  ...[-1,1].map(s=>limb([s*.17,.92,0],s*-.7,b=>{G(b,0,-.86,0,.19,.86,.22,VERD2,{tx:1.15});G(b,0,-.5,.1,.21,.2,.09,VERD);G(b,0,-.92,.08,.22,.15,.42,IRON);}))
+];
+// VIII. Small and many.
+MODEL.bat=[
+  limb([0,1.6,0],0,b=>{
+    G(b,0,-.2,0,.36,.44,.34,FUR,{tx:1.1});G(b,0,-.14,.16,.24,.3,.06,0x8a7466);G(b,0,.2,.06,.36,.3,.32,FUR,{tx:.9});G(b,0,.22,.24,.17,.13,.1,0x8a7466);
+    for(const s of [-1,1]){G(b,s*.13,.46,.04,.15,.32,.07,FUR,{tx:.15,rz:-s*.2});G(b,s*.13,.47,.08,.08,.2,.03,0xb8694f,{tx:.15,rz:-s*.2});b.box('glow',s*.1,.34,.225,.085,.08,.03,RED);G(b,s*.05,.13,.26,.035,.11,.035,0xfff3d6,{rx:PI,tx:.2});G(b,s*.08,-.34,.02,.05,.16,.07,INK);}
+  }),
+  ...[-1,1].map(s=>flap([s*.17,1.68,0],s*.75,b=>{
+    G(b,s*.26,0,0,.54,.07,.07,FUR,{rz:s*.25});G(b,s*.76,.07,0,.56,.06,.06,FUR,{rz:-s*.2});G(b,s*.5,.12,0,.05,.13,.05,BONE,{tx:.2});
+    [[.14,.36],[.33,.5],[.53,.56],[.74,.46],[.93,.3]].forEach(([x,h],i)=>G(b,s*x,.09-h-.02*i,-.01,.2,h,.025,i%2?0x7a3b44:0x642f3b,{tx:1}));
+  },s*.12))
+];
+MODEL.rat=[
+  limb([0,.26,0],0,b=>{
+    G(b,0,-.08,-.12,.4,.4,.66,MOLD,{tx:.72,tz:.8});G(b,0,-.04,.26,.3,.29,.3,0x59683e,{tx:.8});G(b,0,-.02,.46,.17,.16,.24,0x59683e,{tx:.8});G(b,0,.05,.58,.07,.06,.06,0xd98a86);
+    for(const s of [-1,1]){G(b,s*.13,.2,.26,.15,.15,.05,0xd98a86,{tx:.7});b.box('glow',s*.09,.13,.415,.06,.06,.03,RED);G(b,s*.03,-.09,.52,.03,.09,.03,0xfff3d6);}
+    for(const [x,z,k] of [[-.1,-.05,.1],[.12,-.24,.13],[-.05,-.32,.08]])b.box('glow',x,.29,z,k,.05,k,[.35,.7,.08]);
+    for(let i=0;i<5;i++)G(b,.03*sin(i*1.4),.02+i*.045,-.5-i*.13,.075-.01*i,.065,.16,0xd98a86,{rx:.3});
+  }),
+  ...[[-.15,.2,1],[.15,.2,-1],[-.17,-.24,-1],[.17,-.24,1]].map(([x,z,s])=>limb([x,.24,z],s*1,b=>{G(b,0,-.22,0,.1,.24,.13,0x59683e);G(b,0,-.24,.05,.1,.05,.18,0xd98a86);}))
+];
+// IX. The witch rides overhead, her cauldron walks below.
+MODEL.witch=[
+  limb([0,1.35,0],0,b=>{
+    G(b,.0,-.13,-.1,.08,.08,2.3,HAFT);for(const [x,y] of [[0,0],[-.1,-.05],[.1,-.05],[0,-.12],[-.06,.07],[.06,.07]])G(b,x,-.15+y,-1.35,.1,.12,.62,0xb98a45,{tx:1.1});G(b,0,-.22,-1.05,.25,.25,.1,0x75172e);
+    G(b,0,-.12,-.12,.56,.4,.62,0x27302c,{tx:.8});G(b,0,.18,-.08,.46,.62,.38,0x33433a,{tx:.95,rx:.18});G(b,0,.22,-.06,.52,.08,.44,0x8a4b32);
+    for(let i=0;i<4;i++)G(b,(i-1.5)*.16,-.32,-.5-.08*(i%2),.16,.3,.4,0x27302c,{rx:.5});
+    G(b,0,.74,.1,.34,.36,.34,SKINB,{tx:.95});G(b,0,.8,.3,.09,.1,.2,SKINB,{rx:.4});G(b,0,.72,.2,.14,.1,.16,SKINB);
+    for(const s of [-1,1]){b.box('glow',s*.085,.93,.27,.07,.05,.03,BREW);G(b,s*.19,.55,.02,.1,.48,.2,0xb9b4aa,{rz:s*.12});}
+    G(b,0,1.07,.06,.92,.06,.86,0x1b1a24,{rx:.1});G(b,0,1.12,.04,.44,.34,.42,0x1b1a24,{tx:.62,tz:.62});G(b,0,1.13,.05,.46,.08,.44,0x5d7a34);G(b,.03,1.42,0,.26,.3,.25,0x1b1a24,{tx:.4,tz:.4,rz:-.3});G(b,.15,1.66,-.02,.12,.24,.12,0x1b1a24,{tx:.1,tz:.1,rz:-.9});
+  }),
+  limb([-.27,2.1,.02],.08,b=>{G(b,0,-.5,0,.2,.52,.22,0x33433a,{tx:.7});G(b,0,-.62,0,.09,.16,.1,SKINB);},-.75),
+  limb([.27,2.1,.02],-.35,b=>{G(b,0,-.5,0,.2,.52,.22,0x33433a,{tx:.7});G(b,0,-.62,0,.09,.16,.1,SKINB);G(b,0,-.84,0,.17,.2,.17,0x8fb0a0,{tx:.7,tz:.7});b.box('glow',0,-.83,0,.19,.11,.19,BREW);},-2.1),
+  ...[-1,1].map(s=>limb([s*.17,1.28,.05],s*.2,b=>{G(b,0,-.5,0,.13,.5,.14,0x5d7a34);G(b,0,-.52,.08,.14,.1,.32,INK);G(b,0,-.46,.24,.1,.14,.08,INK,{tx:.5});},-.35))
+];
+MODEL.cauldron=[
+  limb([0,.42,0],0,b=>{
+    G(b,0,0,0,.72,.22,.72,INK,{tx:1.4,tz:1.4});G(b,0,.2,0,1.1,.5,1.1,0x2e2a38,{tx:1.05,tz:1.05});G(b,0,.68,0,1.12,.16,1.12,0x2e2a38,{tx:.86,tz:.86});G(b,0,.82,0,1.2,.13,1.2,IRON);
+    b.box('glow',0,.93,0,.98,.05,.98,BREW);for(const [x,z,k] of [[-.2,.16,.26],[.22,-.1,.32],[.12,.28,.17],[-.24,-.24,.2]])b.box('glow',x,.95,z,k,k*.6,k,[.2,.8,.08],{tx:.6,tz:.6});
+    for(const s of [-1,1]){b.box('glow',s*.21,.47,.565,.19,.15,.04,BREW,{tx:.6,rz:s*.22});G(b,s*.66,.52,0,.1,.3,.34,BRASS);}
+    for(let i=0;i<5;i++)b.box('glow',(i-2)*.13,.27+.035*abs(i-2),.56,.1,.11-.02*(i%2),.04,BREW);
+    G(b,.3,.86,-.2,.09,.86,.09,HAFT,{rz:-.35,rx:-.15});for(const [x,h] of [[-.44,.3],[.1,.22],[.4,.36]])b.box('glow',x,.84-h,.6,.1,h,.04,BREW,{tx:1.3});
+  }),
+  ...[[-.32,.28,1],[.32,.28,-1],[-.32,-.3,-1],[.32,-.3,1]].map(([x,z,s])=>limb([x,.5,z],s*.7,b=>{G(b,0,-.4,0,.15,.4,.16,IRON,{tx:1.3});G(b,0,-.5,.05,.24,.13,.3,INK);}))
+];
+// X. Servants of the bell.
+MODEL.ringer=[
+  limb([0,.66,0],0,b=>{
+    G(b,0,-.12,0,.66,.76,.54,0x6e2f36,{tx:1.2,tz:1.1,rx:.12});G(b,0,-.02,0,.72,.1,.6,0xd8c08a);G(b,0,.5,-.24,.82,.52,.6,0x54242e,{tx:.55,tz:.6,rx:.15});
+    G(b,0,.5,.34,.4,.4,.38,0xc4a184);G(b,-.04,.46,.5,.3,.12,.12,0xab8468);G(b,.1,.76,.5,.2,.09,.1,0xab8468,{rz:.2});b.box('glow',-.1,.71,.54,.09,.09,.03,FLAME);b.box('glow',.11,.68,.54,.06,.05,.03,FLAME);G(b,0,.85,.28,.44,.12,.4,0x54242e,{tx:.8});
+    for(const s of [-1,1])G(b,s*.23,.62,.32,.07,.16,.12,0xab8468);for(let i=0;i<5;i++)G(b,-.26+i*.13,.38-.05*sin(i/4*PI),.4,.09,.08,.07,IRON);
+  }),
+  limb([-.48,1.24,.1],.45,b=>{G(b,0,-.72,0,.24,.76,.26,0xc4a184);G(b,0,-.4,0,.28,.4,.3,0x6e2f36);G(b,0,-.92,0,.23,.24,.24,0xab8468);},-.3),
+  limb([.54,1.3,.1],-.2,b=>{
+    G(b,0,-0.42,0,.24,.76,.26,0xc4a184);G(b,0,-0.10,0,.28,.4,.3,0x6e2f36);G(b,0,-0.62,0,.23,.24,.24,0xab8468);
+    G(b,0,-0.80,0,.09,.2,.09,HAFT);G(b,0,-0.92,0,.3,.14,.3,0x9a6d3a,{tx:.4,tz:.4});G(b,0,-1.26,0,.52,.36,.52,BRASS,{tx:.6,tz:.6});G(b,0,-1.33,0,.66,.12,.66,0xdcae62,{tx:.84,tz:.84});b.box('glow',0,-1.42,0,.15,.12,.15,EMBER);
+  },-.45),
+  ...[-1,1].map(s=>limb([s*.21,.66,0],s*-.6,b=>{G(b,0,-.62,0,.25,.64,.28,0x3d3436);G(b,0,-.66,.07,.27,.16,.42,0xab8468);}))
+];
+MODEL.gargoyle=[
+  limb([0,1.3,0],0,b=>{
+    G(b,0,-.26,0,.5,.34,.42,GARG2);G(b,0,.02,.02,.56,.56,.44,GARG,{tx:1.35,tz:1.1});for(const s of [-1,1])G(b,s*.15,.24,.25,.26,.24,.08,0x8d8aa0,{tx:.85});
+    G(b,0,.5,.18,.4,.38,.42,GARG,{tx:.9});G(b,0,.52,.4,.28,.17,.18,GARG2);G(b,0,.78,.39,.42,.08,.09,GARG2);
+    for(const s of [-1,1]){b.box('glow',s*.1,.7,.405,.1,.06,.03,EMBER);G(b,s*.17,.84,.1,.11,.36,.12,GARG2,{tx:.25,tz:.25,rz:-s*.35,rx:-.4});G(b,s*.24,.66,.12,.17,.13,.05,GARG,{tx:.3,rz:-s*.8});G(b,s*.08,.62,.5,.04,.1,.04,BONE,{tx:.3});}
+    b.box('glow',.04,.06,.265,.05,.26,.03,EMBER,{rz:.4});b.box('glow',.1,.27,.29,.045,.16,.03,EMBER,{rz:-.5});for(const [x,y] of [[-.26,.46],[.3,.12]])G(b,x,y,.12,.18,.08,.24,MOSS);
+    for(let i=0;i<5;i++)G(b,0,-.2-i*.06,-.26-i*.15,.13-.015*i,.12,.2,GARG2,{rx:-.4});
+  }),
+  ...[-1,1].map(s=>flap([s*.26,1.72,-.22],s*.55,b=>{
+    G(b,s*.32,.03,0,.7,.12,.12,GARG2,{rz:s*.42});G(b,s*.92,.24,0,.72,.1,.1,GARG2,{rz:-s*.3});G(b,s*.62,.3,0,.1,.26,.1,BONE,{tx:.2,tz:.2});
+    [[.2,.6],[.44,.84],[.7,.92],[.96,.74],[1.18,.48]].forEach(([x,h],i)=>G(b,s*x,.26-h-.03*abs(i-2),0,.26,h,.05,i%2?GARG:0x66637a,{tx:1}));
+  },s*.1)),
+  ...[-1,1].map(s=>limb([s*.42,1.72,.08],s*.25,b=>{G(b,0,-.5,0,.21,.54,.22,GARG);G(b,0,-.9,.04,.19,.46,.2,GARG2);for(const x of [-.07,0,.07])G(b,x,-1.04,.1,.045,.18,.06,BONE,{tx:1.4});},-.7)),
+  ...[-1,1].map(s=>limb([s*.18,1.12,0],s*-.25,b=>{G(b,0,-.42,.06,.25,.46,.28,GARG);G(b,0,-.8,-.04,.16,.44,.18,GARG2);G(b,0,-.86,.06,.27,.12,.36,GARG2);},.35))
+];
+// ---- A third foe for every phase ----
+const EARTH=0x5a4238, PUMP=0xc9682a, PUMP2=0x9c4a20, STRAW=0xcfa95a, BOAR=0x5b4038, SILK=0x2c2433;
+// I. A giant's hand that walks on its fingers.
+MODEL.hand=[
+  limb([0,.72,0],0,b=>{
+    G(b,0,-.1,0,.74,.2,.72,BONE,{tx:.92});G(b,0,.08,-.04,.62,.1,.58,0xb7a988);for(let i=0;i<4;i++)G(b,(i-1.5)*.18,.1,.24,.13,.12,.18,BONE);
+    G(b,0,-.02,-.5,.36,.3,.42,0xb7a988,{rx:.5});G(b,0,.16,-.74,.46,.2,.24,BONE,{rx:.5});G(b,0,.1,-.62,.52,.12,.26,IRON,{rx:.5});
+    b.box('glow',0,.17,.03,.24,.06,.24,SICK,{tx:.7,tz:.7});G(b,-.2,.18,-.18,.22,.09,.2,EARTH);G(b,.22,.17,-.12,.16,.08,.16,EARTH);
+  }),
+  ...[[-.32,.26,1],[-.11,.36,-1],[.12,.36,1],[.33,.26,-1]].map(([x,z,s])=>limb([x,.74,z],s*.5,b=>{b.at.makeRotationY(x*1.5);G(b,0,-.06,.2,.13,.13,.44,BONE,{rx:-.35});G(b,0,-.4,.44,.12,.46,.13,0xc4b79c,{rx:-.1});G(b,0,-.74,.5,.1,.36,.11,BONE,{tx:1.2});b.at.identity();})),
+  limb([-.38,.68,-.05],.5,b=>{G(b,-.18,-.12,.1,.4,.14,.16,BONE,{rz:.3});G(b,-.4,-.6,.14,.13,.5,.14,0xc4b79c);G(b,-.4,-.68,.2,.1,.12,.2,BONE);}),
+];
+// II. A hill of melted wax with candles stuck in it.
+MODEL.waxbrute=[
+  limb([0,.5,0],0,b=>{
+    G(b,0,-.3,0,1.5,.55,1.2,WAX2,{tx:.95,tz:.95});G(b,0,.2,0,1.42,.8,1.12,WAX,{tx:.82,tz:.8});G(b,0,.95,.02,1.1,.55,.86,WAX,{tx:.66,tz:.7});
+    for(const [x,z,h] of [[-.62,.3,.5],[-.36,.55,.72],[.05,.57,.45],[.4,.55,.66],[.66,.2,.55],[-.68,-.2,.6]])G(b,x,.72-h,z,.17,h,.15,0xf2e8cc);
+    for(const s of [-1,1]){G(b,s*.23,.98,.43,.24,.25,.07,INK,{rz:s*.15});b.box('glow',s*.23,1.02,.455,.1,.12,.04,FLAME);}
+    G(b,0,.52,.52,.58,.22,.09,INK);for(let i=0;i<3;i++)G(b,-.18+i*.18,.6,.55,.08,.15,.06,WAX);
+    for(const [x,y,z,h] of [[-.2,1.46,.05,.34],[.12,1.48,-.05,.5],[.3,1.42,.12,.24],[-.52,.98,-.1,.3],[.56,.96,-.12,.38]]){G(b,x,y,z,.16,h,.16,0xf2e8cc);b.box('glow',x,y+h,z,.13,.2,.13,FLAME,{tx:.2,tz:.2});}
+  }),
+  ...[-1,1].map(s=>limb([s*.76,1.25,.08],s*.4,b=>{G(b,0,-.72,0,.36,.8,.38,WAX,{tx:.8});G(b,0,-1,.03,.46,.36,.46,WAX2);G(b,s*.05,-1.2,.1,.12,.26,.12,0xf2e8cc);},-.35)),
+  ...[-1,1].map(s=>limb([s*.36,.4,0],s*-.45,b=>G(b,0,-.4,.03,.48,.44,.56,WAX2)))
+];
+// III. Three cursed faces stacked into a pole that hops along.
+MODEL.totem=[
+  limb([0,.12,0],0,b=>{
+    const faces=[[0,.62,1,0x6d5a78,.14],[.64,.6,.88,0x8a6448,-.18],[1.26,.62,.8,0x4f6e72,.1]];
+    G(b,0,-.12,0,.86,.14,.86,GARG2);
+    faces.forEach(([y,h,w,c,ry],n)=>{
+      const g=new T.Matrix4().makeRotationY(ry).setPosition(0,y,0);b.at.copy(g);
+      G(b,0,0,0,w,h-.04,w*.92,c,{tx:.94,tz:.94});G(b,0,h*.6,w*.44,w*.94,.1,.12,INK);G(b,0,h*.33,w*.48,w*.17,h*.35,.16,c);
+      for(const s of [-1,1]){b.box('glow',s*w*.25,h*.45,w*.465,w*.2,.1,.04,n===1?[1.2,.35,.05]:[1.4,.05,.6],{rz:s*(n-1)*.3});G(b,s*w*.52,h*.3,0,.13,.26,.3,BRASS);}
+      G(b,0,h*.09,w*.46,w*.56,h*.2,.07,INK);for(let i=0;i<4;i++)G(b,(i-1.5)*w*.13,h*.13+(i%2)*.03,w*.49,.07,.09,.05,BONE);
+      b.at.identity();
+    });
+    for(const s of [-1,1]){G(b,s*.5,1.6,-.06,.5,.13,.1,0x8a6448,{rz:s*.5});G(b,s*.74,1.7,-.06,.34,.1,.08,PUMP2,{rz:s*.75});}
+    G(b,0,1.88,0,.5,.1,.46,BRASS);for(const x of [-.16,0,.16])G(b,x,1.96,0,.1,x?.26:.42,.08,0xc02542,{tx:.3});
+  })
+];
+// IV. Tusks first, thorns behind.
+MODEL.boar=[
+  limb([0,.72,0],0,b=>{
+    G(b,0,-.24,.12,.82,.78,.86,BOAR,{tx:.72,tz:.9});G(b,0,-.2,-.5,.66,.62,.6,0x4a332f,{tx:.75,tz:.8});
+    G(b,0,-.14,.68,.58,.52,.42,BOAR,{tx:.85});G(b,0,-.18,.96,.34,.3,.34,0x4a332f);G(b,0,-.14,1.13,.3,.22,.06,0xb8694f);for(const s of [-1,1])G(b,s*.07,-.07,1.165,.06,.08,.02,INK);
+    for(const s of [-1,1]){G(b,s*.24,-.16,1.02,.12,.12,.26,BONE,{rz:s*.3});G(b,s*.32,-.1,1.16,.11,.42,.11,BONE,{tx:.2,tz:.2,rz:-s*.2});b.box('glow',s*.2,.17,.9,.1,.07,.03,RED);G(b,s*.27,.34,.64,.17,.24,.07,0x4a332f,{tx:.2,rz:-s*.35});}
+    for(let i=0;i<7;i++){const z=.5-i*.2;G(b,0,.44-.012*i*i,z,.11,.42-.03*i,.13,LEAF,{tx:.15,tz:.15,rx:-.5});for(const s of [-1,1])G(b,s*.2,.38-.012*i*i,z-.06,.08,.26,.09,0x6d7f4a,{tx:.15,tz:.15,rx:-.5,rz:-s*.5});}
+    for(let i=0;i<3;i++)G(b,.424,-.06+.12*i,-.02+i*.12,.03,.06,.4,0x8a2b30,{rx:.4});G(b,0,.02,-.86,.07,.07,.28,0x4a332f,{rx:-.6});
+  }),
+  ...[[-.27,.42,1],[.27,.42,-1],[-.23,-.5,-1],[.23,-.5,1]].map(([x,z,s])=>limb([x,.55,z],s*.75,b=>{G(b,0,-.36,0,.2,.42,.24,0x4a332f,{tx:1.2,tz:1.2});G(b,0,-.54,.02,.18,.2,.22,INK);}))
+];
+// V. A funeral urn full of restless ash.
+MODEL.urn=[
+  limb([0,.3,0],0,b=>{
+    G(b,0,0,0,.44,.14,.44,0x3a4a58,{tx:1.2,tz:1.2});G(b,0,.13,0,.5,.36,.5,0x4d6478,{tx:1.6,tz:1.6});G(b,0,.49,0,.8,.32,.8,0x4d6478,{tx:.62,tz:.62});G(b,0,.46,0,.84,.07,.84,BRASS);G(b,0,.8,0,.62,.09,.62,BRASS);
+    G(b,.12,.98,-.05,.56,.08,.56,0x3a4a58,{rz:-.3});G(b,.17,1.05,-.05,.16,.13,.16,BRASS,{rz:-.3});
+    for(const [x,z,k] of [[-.13,.08,.24],[.06,-.05,.3],[-.05,.16,.17]])G(b,x,.85,z,k,k,k,0x8b8791,{tx:.7,tz:.7});
+    for(const s of [-1,1]){G(b,s*.16,.5,.385,.17,.17,.05,INK,{rz:s*.2});b.box('glow',s*.16,.54,.41,.07,.08,.03,PALE_FIRE);G(b,s*.5,.4,0,.09,.4,.13,BRASS,{rz:-s*.25});}
+    G(b,0,.27,.375,.28,.13,.05,INK);for(const x of [-.07,.07])G(b,x,.33,.4,.06,.07,.03,BONE);G(b,.29,.2,.33,.04,.3,.03,INK,{rz:.5});
+  }),
+  ...[-1,1].map(s=>limb([s*.16,.34,0],s*.95,b=>{G(b,0,-.34,0,.13,.36,.14,0xb7bd98);G(b,0,-.34,.05,.17,.1,.27,0xb7bd98);}))
+];
+// VI. A skull burning with cold fire.
+MODEL.wisp=[
+  limb([0,1.05,0],0,b=>{
+    skull(b,0,-.18,.04,1.35,PALE_FIRE);
+    for(const [x,z,w,h,rz] of [[0,-.12,.42,.62,0],[-.22,-.06,.24,.42,.3],[.22,-.06,.24,.46,-.3]])b.box('glow',x,.16,z,w,h,w*.8,[.05,.42,.8],{tx:.12,tz:.12,rz});
+    b.box('glow',0,.2,-.02,.2,.5,.16,[.25,.85,1.15],{tx:.1,tz:.1});
+    for(let i=0;i<4;i++)b.box('glow',.07*sin(i*2),-.36-i*.17,-.12-i*.07,.2-.04*i,.15,.18-.04*i,[.05,.42,.8]);
+    for(const s of [-1,1])G(b,s*.3,-.1,.02,.05,.3,.05,IRON);G(b,0,-.22,.2,.5,.05,.05,IRON);
+  })
+];
+// VII. The heavy: a hammer bigger than its own chest.
+MODEL.hammerer=[
+  limb([0,.86,0],0,b=>{
+    G(b,0,-.2,0,.84,.36,.62,VERD2);G(b,0,.1,0,.86,.84,.62,VERD,{tx:1.3,tz:1.15});G(b,0,.1,0,.9,.12,.67,BRASS);G(b,0,.34,.35,.52,.44,.06,0x20161c,{tx:1.1});for(let i=0;i<3;i++)b.box('glow',0,.4+i*.12,.385,.42,.04,.02,EMBER);
+    for(const s of [-1,1]){G(b,s*.68,.72,0,.54,.4,.66,VERD2,{tx:.68,tz:.72});G(b,s*.68,.68,0,.58,.09,.7,BRASS);for(const z of [-.18,.14])G(b,s*.76,1.06,z,.12,.28,.12,IRON,{tx:.15,tz:.15,rz:-s*.3});}
+    G(b,0,.94,.08,.46,.36,.46,IRON,{tx:.84,tz:.84});G(b,0,1.08,.31,.38,.08,.04,INK);b.box('glow',0,1.09,.33,.3,.04,.03,EMBER);for(const s of [-1,1])G(b,s*.3,1.14,.08,.32,.11,.13,BONE,{rz:s*.55});
+  }),
+  limb([-.74,1.66,.05],.25,b=>{G(b,0,-.66,0,.28,.7,.3,VERD2);G(b,0,-.94,0,.36,.34,.36,IRON);},-.5),
+  limb([.74,1.66,.05],-.12,b=>{
+    G(b,0,-.66,0,.28,.7,.3,VERD2);G(b,0,-.94,0,.36,.34,.36,IRON);
+    G(b,.04,-1.45,.16,.12,2.3,.12,HAFT);G(b,.04,.72,.16,.62,.56,1.05,GARG2);for(const z of [-.4,.72])G(b,.04,.68,z,.7,.64,.13,IRON);G(b,.04,.98,.16,.66,.09,.5,BRASS);b.box('glow',.04,.92,.795,.22,.22,.02,EMBER);
+  },-.12),
+  ...[-1,1].map(s=>limb([s*.27,.84,0],s*-.55,b=>{G(b,0,-.78,0,.34,.8,.38,VERD2,{tx:1.1});G(b,0,-.44,.17,.35,.24,.1,BRASS);G(b,0,-.84,.08,.42,.22,.56,IRON);}))
+];
+// VIII. Eight legs and a bone mask.
+MODEL.spider=[
+  limb([0,.62,0],0,b=>{
+    G(b,0,-.14,.2,.46,.32,.5,SILK);G(b,0,-.18,-.5,.8,.66,.86,0x3a2c40,{tx:.7,tz:.75});G(b,0,.4,-.5,.4,.1,.5,0x642f3b,{tx:.7});for(const z of [-.3,-.56,-.8])G(b,0,.3,z,.62,.17,.09,0x9a2238,{tx:.8});
+    G(b,0,-.1,.5,.38,.34,.2,BONE,{tx:.85});for(const [x,y,k] of [[-.1,.06,.09],[.1,.06,.09],[-.05,.16,.055],[.05,.16,.055],[-.15,.15,.05],[.15,.15,.05]])b.box('glow',x,y,.6,k,k,.03,RED);
+    for(const s of [-1,1])G(b,s*.09,-.3,.6,.08,.26,.09,INK,{rx:PI,tx:.2,tz:.2});for(const s of [-1,1])G(b,s*.09,-.14,.58,.1,.14,.1,0x642f3b);
+  }),
+  ...[-1,1].flatMap(s=>[.36,.16,-.04,-.24].map((z,i)=>limb([s*.2,.62,z],(i%2?1:-1)*s*.3,b=>{
+    const ry=-s*(1.5-i)*.42;b.at.makeRotationY(ry);
+    G(b,s*.32,.0,0,.68,.11,.12,SILK,{rz:s*.62});G(b,s*.74,-.62,0,.1,.94,.1,0x3a2c40,{rz:s*.24});G(b,s*.6,.24,0,.16,.14,.16,0x9a2238);b.at.identity();
+  })))
+];
+// IX. A scarecrow with a carved grin.
+MODEL.scarecrow=[
+  limb([0,.95,0],0,b=>{
+    G(b,0,-.14,0,.5,.92,.34,0x7a5b38,{tx:1.2});G(b,0,-.2,0,.62,.2,.42,0x5c432b,{tx:.85});G(b,0,.06,0,.58,.08,.4,HAFT);for(const [x,y,c] of [[-.12,.36,0x75172e],[.15,.14,0x3f5a52]])G(b,x,y,.18,.2,.2,.04,c,{rz:.2});
+    G(b,0,.62,0,1.75,.09,.09,HAFT);for(const s of [-1,1]){G(b,s*.5,.5,0,.66,.27,.29,0x7a5b38,{tx:1});for(let i=0;i<4;i++)G(b,s*(.9+.03*i),.52+(i-1.5)*.05,(i-1.5)*.06,.3,.035,.035,STRAW,{rz:(i-1.5)*.16});}
+    for(let i=0;i<6;i++)G(b,Math.sin(i*2)*.2,.72,.14*Math.cos(i*2),.05,.16,.05,STRAW,{rz:Math.sin(i*2)*.7});
+    G(b,0,.82,.02,.62,.5,.58,PUMP,{tx:.86,tz:.86});for(const x of [-.17,.17])G(b,x,.81,.02,.13,.51,.62,PUMP2,{tx:.8,tz:.86});
+    for(const s of [-1,1])b.box('glow',s*.14,1.06,.285,.15,.13,.05,FLAME,{tx:.15,rz:-s*.15,rx:-.08});b.box('glow',0,.91,.305,.36,.075,.05,FLAME);for(const x of [-.13,0,.13])b.box('glow',x,x?.965:.88,.305,.07,.06,.05,FLAME);
+    G(b,0,1.3,0,.94,.06,.9,0x4d3428,{rz:.08});G(b,0,1.35,0,.46,.34,.44,0x4d3428,{tx:.5,tz:.5,rz:.12});G(b,0,1.36,0,.5,.08,.48,0x75172e,{rz:.08});
+    G(b,.93,.02,.1,.06,.62,.06,HAFT);G(b,.93,.0,.24,.05,.1,.34,0xb7b4c4,{rx:.35});G(b,.93,-.16,.44,.05,.1,.3,0xb7b4c4,{rx:1,tz:.5});
+  }),
+  ...[-1,1].map(s=>limb([s*.14,.86,0],s*-.9,b=>{G(b,0,-.62,0,.2,.64,.24,0x4a4659);for(let i=0;i<4;i++)G(b,(i-1.5)*.05,-.84,.02*(i%2),.04,.26,.05,STRAW);G(b,0,-.52,.11,.13,.14,.04,0x7a5b38);}))
+];
+// X. A prisoner who swings what held him.
+MODEL.prisoner=[
+  limb([0,.86,0],0,b=>{
+    G(b,0,-.16,0,.52,.34,.38,0x4a4152,{tx:1.05});for(let i=0;i<4;i++)G(b,(i-1.5)*.14,-.34,.14*(i%2?1:-1),.13,.26,.06,0x4a4152);
+    G(b,0,.14,0,.58,.66,.38,0xa9a08c,{tx:1.35,tz:1.1});for(let i=0;i<3;i++)for(const s of [-1,1])G(b,s*.17,.28+i*.13,.19,.25,.045,.05,0x8b8270,{rz:s*.2});
+    G(b,0,.8,.06,.2,.14,.2,0xa9a08c);G(b,0,.9,.08,.5,.46,.48,IRON,{tx:.88,tz:.88});for(let i=0;i<4;i++)G(b,(i-1.5)*.1,.94,.31,.035,.36,.03,0x8f8a9c);G(b,0,1.1,.3,.42,.1,.03,INK);for(const s of [-1,1])b.box('glow',s*.09,1.12,.31,.07,.06,.03,RED);G(b,0,1.36,.06,.36,.09,.34,0x8a4b32);
+    for(let i=0;i<6;i++)G(b,-.34+i*.13,.72-i*.1,.25,.13,.09,.06,IRON,{rz:-.6});
+  }),
+  limb([-.5,1.6,.03],.35,b=>{G(b,0,-.68,0,.22,.72,.24,0xa9a08c);G(b,0,-.6,0,.28,.16,.3,IRON);G(b,0,-.86,0,.19,.2,.19,0x8b8270);for(let i=0;i<3;i++)G(b,0,-.98-i*.12,0,.07,.1,.09,IRON,{ry:i%2?.8:0});},-.45),
+  limb([.5,1.6,.03],-.3,b=>{
+    G(b,0,-.68,0,.22,.72,.24,0xa9a08c);G(b,0,-.6,0,.28,.16,.3,IRON);G(b,0,-.86,0,.19,.2,.19,0x8b8270);
+    for(let i=0;i<4;i++)G(b,0,-1-i*.13,0,.09,.12,.11,0x8f8a9c,{ry:i%2?.8:0});G(b,0,-1.92,0,.56,.56,.56,IRON,{ry:.4});for(const [x,y,z] of [[.34,-1.7,0],[-.34,-1.7,0],[0,-1.7,.34],[0,-1.7,-.34],[0,-2,0]])G(b,x,y,z,.13,.13,.13,0x8f8a9c,{ry:.78});
+  },-1.05),
+  ...[-1,1].map(s=>limb([s*.18,.8,0],s*-.6,b=>{G(b,0,-.74,0,.22,.76,.25,0x4a4152,{tx:1.1});G(b,0,-.62,0,.29,.13,.32,IRON);G(b,0,-.8,.06,.24,.12,.38,0xa9a08c);}))
+];
+// Minions. Coffinlings tumble off the Pallbearer's back, bell imps drop from the Tollkeeper's robe.
+MODEL.coffinling=[
+  limb([0,.22,0],0,b=>{
+    b.box('wood',0,0,0,.4,.5,.32,0xffffff,{tx:1.4,uv:2}).box('wood',0,.5,0,.56,.3,.32,0xffffff,{tx:.6,uv:2});G(b,0,.07,.155,.31,.62,.03,INK);
+    b.box('wood',.2,.05,.25,.36,.66,.05,0xc0a8a0,{ry:-.8,uv:2});for(const y of [.12,.5])G(b,0,y,-.01,.55-(y<.2)*.09,.05,.35,IRON);
+    for(const s of [-1,1])b.box('glow',s*.08-.03,.46,.17,.09,.12,.03,SICK);for(let i=0;i<3;i++)G(b,-.11+i*.08,.27,.17,.05,.1,.03,BONE,{tx:.3});G(b,0,.78,0,.06,.2,.06,BRASS);G(b,0,.86,0,.17,.05,.06,BRASS);
+  }),
+  ...[-1,1].map(s=>limb([s*.12,.24,0],s*1.1,b=>{G(b,0,-.24,0,.1,.26,.12,PINE);G(b,0,-.24,.04,.14,.08,.22,IRON);}))
+];
+MODEL.bellimp=[
+  limb([0,.3,0],0,b=>{
+    G(b,0,-.03,0,.4,.24,.36,0x5d2030);G(b,0,.12,.02,.42,.26,.38,INK);for(const s of [-1,1])b.box('glow',s*.1,.2,.215,.11,.11,.03,FLAME);
+    G(b,0,.32,0,.74,.1,.7,0xdcae62);G(b,0,.41,0,.62,.26,.58,BRASS,{tx:.78,tz:.78});G(b,0,.66,0,.48,.2,.45,0x9a6d3a,{tx:.62,tz:.62});G(b,0,.86,0,.1,.12,.1,BRASS);b.box('glow',.1,.42,.29,.04,.2,.03,EMBER,{rz:.4,rx:-.2});
+    for(const s of [-1,1])G(b,s*.3,.54,0,.11,.26,.11,BONE,{tx:.15,tz:.15,rz:-s*.8});for(let i=0;i<4;i++)G(b,0,-.02+i*.06,-.22-i*.1,.06,.06,.14,0x75172e,{rx:.4});
+  }),
+  ...[-1,1].map(s=>limb([s*.24,.42,.02],s*.8,b=>{G(b,0,-.24,0,.09,.26,.1,0x75172e);G(b,0,-.31,0,.12,.1,.12,BONE);},-.9)),
+  ...[-1,1].map(s=>limb([s*.11,.3,0],s*-1.1,b=>{G(b,0,-.3,0,.11,.32,.12,0x75172e);G(b,0,-.3,.05,.14,.08,.22,INK);}))
+];
+// ---- Ranged foes for the phases that had none ----
+// I. A headless skeleton who throws his own skull.
+MODEL.headless=[
+  limb([0,.84,0],0,b=>{
+    G(b,0,-.1,0,.42,.2,.28,BONE);G(b,0,-.34,0,.52,.34,.36,CLOTH,{tx:.8});G(b,0,.08,0,.13,.62,.15,0xb7a988);
+    for(let i=0;i<4;i++){G(b,0,.2+i*.12,.07,.44+.05*i,.06,.32,BONE);G(b,0,.2+i*.12,.235,.12,.07,.03,INK);}
+    G(b,0,.68,0,.78,.11,.22,BONE);G(b,0,.76,0,.17,.14,.17,0xb7a988);b.box('glow',0,.88,0,.12,.09,.12,SICK,{tx:.5,tz:.5});G(b,0,.7,.02,.42,.13,.38,0x75172e);G(b,-.14,.36,.2,.15,.4,.05,0x75172e,{rz:.1});
+  }),
+  limb([-.44,1.55,.02],.3,b=>{G(b,0,-.4,0,.11,.42,.12,BONE);G(b,0,-.76,0,.09,.38,.1,BONE);G(b,0,-.88,0,.14,.15,.12,BONE);},-.25),
+  limb([.44,1.55,.02],-.22,b=>{ // cocked back overhead, skull in hand
+    G(b,0,-.4,0,.11,.42,.12,BONE);G(b,0,-.76,0,.09,.38,.1,BONE);G(b,0,-.88,0,.2,.12,.18,BONE);
+    b.at.makeRotationX(PI*.86).setPosition(0,-.9,0);skull(b,0,.02,0,1.3,SICK);b.at.identity();
+  },-2.7),
+  ...[-1,1].map(s=>limb([s*.14,.8,0],s*-.75,b=>{G(b,0,-.4,0,.13,.42,.14,BONE);G(b,0,-.78,0,.1,.4,.11,BONE);G(b,0,-.8,.07,.17,.09,.32,BONE);}))
+];
+// II. A candelabra on three feet that spits fire from its arms.
+MODEL.candelabra=[
+  limb([0,.42,0],0,b=>{
+    G(b,0,0,0,.52,.14,.52,BRASS,{tx:.6,tz:.6});G(b,0,.12,0,.15,1.1,.15,0xdcae62);for(const y of [.3,.78])G(b,0,y,0,.3,.13,.3,BRASS,{ry:.78});
+    G(b,0,1.02,0,.56,.5,.42,BRASS,{tx:1.1});G(b,0,1.0,0,.4,.08,.36,0x9a6d3a);for(const s of [-1,1]){G(b,s*.13,1.24,.215,.16,.16,.05,INK,{rz:-s*.3});b.box('glow',s*.13,1.27,.24,.09,.08,.03,FLAME);}G(b,0,1.08,.215,.26,.09,.05,INK);b.box('glow',0,1.1,.235,.18,.045,.03,FLAME);
+    for(const [x,y] of [[-.78,1.42],[-.4,1.64],[0,1.78],[.4,1.64],[.78,1.42]]){
+      if(x)G(b,x*.5,y-.36+abs(x)*.05,0,abs(x)+.08,.09,.1,0xdcae62,{rz:Math.sign(x)*.12});G(b,x,y-.3,0,.09,.3,.1,0xdcae62);
+      G(b,x,y,0,.29,.08,.29,BRASS);G(b,x,y+.07,0,.16,.32,.16,WAX);G(b,x+.06,y-.02,.08,.05,.22,.05,WAX);b.box('glow',x,y+.39,0,.19,.32,.19,FLAME,{tx:.15,tz:.15});
+    }
+  }),
+  ...[[0,.2,1],[-.2,-.12,-1],[.2,-.12,-.4]].map(([x,z,s])=>limb([x,.5,z],s*.7,b=>{G(b,x*.5,-.28,z*.4,.12,.34,.13,0xdcae62,{rz:x*1.2});G(b,x*.9,-.5,z*.7+.03,.13,.25,.13,BRASS);G(b,x*.9,-.5,z*.7+.09,.22,.1,.28,0x9a6d3a);}))
+];
+// V. The undertaker flicks coffin nails from between his fingers.
+MODEL.undertaker=[
+  limb([0,1.12,0],0,b=>{
+    G(b,0,-.52,-.02,.62,.7,.42,0x231d2a,{tx:.75});G(b,0,.12,0,.46,.82,.34,0x2f2838,{tx:1.35,tz:1.1});G(b,0,.24,.175,.17,.66,.04,0xd8ccb0,{tx:1.3});G(b,0,.52,.2,.08,.36,.04,0x75172e);for(const s of [-1,1])G(b,s*.17,.36,.18,.13,.54,.05,0x231d2a,{rz:s*.2});
+    G(b,0,.94,.02,.17,.14,.17,0xb7bd98);G(b,0,1.04,.05,.32,.5,.34,0xb7bd98,{tx:1.05});for(const s of [-1,1]){G(b,s*.085,1.3,.215,.11,.1,.03,INK);b.box('glow',s*.085,1.325,.23,.05,.05,.02,SICK);G(b,s*.18,1.04,.04,.05,.34,.2,0x6b6278);}
+    G(b,0,1.17,.25,.07,.15,.1,0x9aa07e);G(b,0,1.1,.225,.2,.03,.02,INK);
+    G(b,0,1.5,.03,.68,.06,.66,0x17131d);G(b,0,1.55,.03,.42,.72,.42,0x231d2a,{tx:1.12,tz:1.12});G(b,0,1.57,.03,.45,.14,.45,0x6b6278);G(b,.1,1.05,-.28,.14,.66,.03,0x6b6278,{rz:-.1});
+    G(b,-.3,-.1,.16,.2,.26,.16,HAFT);for(let i=0;i<4;i++)G(b,-.37+i*.045,.12,.16,.025,.17,.025,0xc8c6d0);
+  }),
+  limb([-.38,1.98,.02],.12,b=>{ // nails fanned in the raised hand
+    G(b,0,-.52,0,.17,.56,.19,0x2f2838);G(b,0,-.94,0,.13,.44,.15,0x231d2a);G(b,0,-1.08,0,.15,.17,.1,0xb7bd98);
+    for(let i=0;i<4;i++){const a=(i-1.5)*.32;b.at.makeRotationZ(a).setPosition(0,-1.04,.02);G(b,0,-.72,0,.05,.62,.05,0xe6e4ee,{tx:1.7,tz:1.7});G(b,0,-.12,0,.17,.05,.17,0xc8c6d0);b.at.identity();}
+  },-1.95),
+  limb([.38,1.98,.02],-.35,b=>{G(b,0,-.52,0,.17,.56,.19,0x2f2838);G(b,0,-.94,0,.13,.44,.15,0x231d2a);G(b,0,-1.08,0,.14,.17,.13,0xb7bd98);G(b,0,-1.06,.2,.07,.07,.62,HAFT);G(b,0,-1.12,.5,.16,.3,.16,IRON);},-.4),
+  ...[-1,1].map(s=>limb([s*.12,1.12,0],s*-.6,b=>{G(b,0,-1.06,0,.16,1.08,.19,0x231d2a);G(b,0,-1.12,.07,.19,.13,.38,INK);}))
+];
+// VI. A ghost whose harp sends out cutting notes.
+MODEL.harpist=[
+  limb([0,.45,0],0,b=>{
+    b.at.makeTranslation(-.34,0,0);
+    G(b,-.16,0,-.06,.7,.96,.6,0x4f7f86,{tx:.55,tz:.6});for(const [x,h] of [[-.42,.4],[-.24,.58],[-.04,.46],[.12,.34]])G(b,x,.1-h,-.04,.18,h,.1,0x7fb0b0,{tx:1.3});
+    G(b,-.16,.8,-.04,.62,.26,.4,0x7fb0b0,{tx:.65});G(b,-.16,1.06,0,.32,.36,.32,0xc3d6d6);for(const s of [-1,1]){G(b,-.16+s*.08,1.22,.155,.09,.07,.03,INK);b.box('glow',-.16+s*.08,1.12,.165,.03,.13,.02,PALE_FIRE);}
+    G(b,-.16,1.36,-.03,.4,.12,.4,0x2f5058);for(const [x,z,h] of [[-.36,-.04,.9],[.04,-.06,.8],[-.24,-.2,1.05],[-.06,-.2,1.0]])G(b,x,1.42-h,z,.13,h,.12,0x2f5058);
+    b.at.makeTranslation(.16,0,0);
+    // Harp: hollow frame of ribs with glowing strings, held in front of the shoulder.
+    G(b,.42,-.1,.3,.13,1.75,.15,BONE,{rz:-.1});G(b,.04,-.12,.3,.68,.16,.24,BONE,{rz:-.06});G(b,.3,1.56,.3,.9,.14,.15,BONE,{rz:.3});G(b,-.2,1.38,.3,.18,.18,.17,0xb7a988);G(b,.66,1.7,.3,.2,.2,.2,0xb7a988);skull(b,.62,1.6,.36,.62,PALE_FIRE);
+    G(b,-.28,-.02,.3,.1,1.44,.13,0xb7a988,{rz:-.03});for(let i=0;i<6;i++)b.box('glow',-.17+i*.1,.06,.3,.022,1.4+i*.035,.022,PALE_FIRE);b.at.identity();
+  }),
+  limb([-.8,1.44,.04],.16,b=>{G(b,0,-.5,0,.2,.52,.22,0x7fb0b0,{tx:.7});G(b,.02,-.72,0,.1,.25,.1,0xc3d6d6);for(const x of [-.04,.01,.06])G(b,x,-.88,0,.03,.18,.04,0xc3d6d6);},-1.15),
+  limb([-.18,1.44,.02],-.16,b=>{G(b,0,-.5,0,.2,.52,.22,0x7fb0b0,{tx:.7});G(b,0,-.72,0,.1,.25,.1,0xc3d6d6);for(const x of [-.05,0,.05])G(b,x,-.88,0,.03,.18,.04,0xc3d6d6);},-1.35)
+];
+// VII. A siege bow that walks on iron legs.
+MODEL.ballista=[
+  limb([0,.95,0],0,b=>{
+    G(b,0,-.18,-.1,.62,.26,.9,VERD2);G(b,0,.06,.1,.3,.2,2,HAFT);G(b,0,.24,.1,.16,.05,1.9,IRON);G(b,0,.02,1.0,.44,.32,.2,VERD);
+    for(const s of [-1,1]){ // limbs of the bow sweep back from the nose
+      G(b,s*.36,.12,.98,.62,.2,.16,BRASS,{ry:s*.22});G(b,s*.9,.14,.78,.66,.15,.13,0xdcae62,{ry:s*.5});G(b,s*1.18,.1,.6,.13,.26,.16,IRON);
+      G(b,s*.6,.21,.16,1.46,.035,.035,BONE,{ry:-s*.62});
+      G(b,s*.26,-.1,-.3,.16,.7,.3,VERD,{tx:.8});b.box('glow',s*.14,.15,1.105,.1,.06,.03,EMBER);
+    }
+    G(b,0,.3,.62,.1,.1,1.5,0x8a5a3c);G(b,0,.27,1.38,.22,.16,.4,0xc8c6d0,{rx:0,tx:.4});for(const s of [-1,1])G(b,s*.09,.32,-.05,.1,.05,.3,0x9a2238);
+    // The gunner is only a helmet and shoulders bolted to the frame.
+    G(b,0,.3,-.5,.62,.36,.42,VERD,{tx:.8});G(b,0,.64,-.46,.4,.44,.42,VERD,{tx:.8,tz:.8});G(b,0,.82,-.25,.33,.08,.05,INK);b.box('glow',0,.835,-.23,.24,.04,.03,EMBER);G(b,0,.66,-.24,.06,.36,.05,BRASS);G(b,0,1.06,-.48,.08,.2,.36,0xc02542);
+    for(const s of [-1,1])G(b,s*.4,.46,-.42,.32,.22,.4,VERD2,{tx:.7});G(b,0,.24,-.92,.62,.1,.1,IRON);for(const s of [-1,1])G(b,s*.32,.14,-.92,.1,.3,.1,BONE);
+  }),
+  ...[[-.34,.42,1],[.34,.42,-1],[-.34,-.5,-1],[.34,-.5,1]].map(([x,z,s])=>limb([x,.92,z],s*.5,b=>{const o=Math.sign(x);G(b,o*.12,-.44,0,.17,.48,.2,VERD2,{rz:o*.3});G(b,o*.24,-.84,0,.13,.48,.15,IRON);G(b,o*.24,-.92,.05,.26,.13,.36,IRON);}))
+];
+// X. A bell laid on its side and turned into a cannon.
+MODEL.bellcannon=[
+  limb([0,.8,0],0,b=>{
+    G(b,0,-.26,-.3,.62,.26,1.5,0x54242e);for(const s of [-1,1]){G(b,s*.36,-.1,-.1,.14,.5,.72,HAFT,{tz:.6});G(b,s*.36,.3,-.05,.18,.14,.2,IRON);}
+    b.at.makeRotationX(.72).setPosition(0,.14,-.42);
+    G(b,0,0,0,.6,.24,.6,0x9a6d3a,{tx:1.35,tz:1.35});G(b,0,.23,0,.82,.62,.82,BRASS,{tx:1.14,tz:1.14});G(b,0,.44,0,.94,.09,.94,0xdcae62);G(b,0,.84,0,.94,.26,.94,BRASS,{tx:1.3,tz:1.3});G(b,0,1.08,0,1.3,.13,1.3,0xdcae62);G(b,0,1.2,0,1.04,.02,1.04,INK);
+    b.box('glow',0,1.2,0,.5,.035,.5,[.55,.1,.015]);G(b,0,1.12,0,.34,.26,.34,IRON);G(b,0,-.24,0,.16,.26,.32,BRASS);
+    b.at.identity();
+    for(const s of [-1,1]){G(b,s*.15,-.08,.43,.22,.17,.08,INK,{rz:-s*.25});b.box('glow',s*.15,-.05,.47,.13,.1,.04,FLAME,{rz:-s*.25});}
+    G(b,0,.0,-.98,.05,.44,.05,HAFT,{rx:-.4});b.box('glow',0,.38,-1.16,.16,.22,.16,FLAME,{tx:.2,tz:.2});
+    for(let i=0;i<5;i++)G(b,-.26+i*.13,-.24-.05*sin(i/4*PI),.47,.1,.09,.07,IRON);
+  }),
+  ...[-1,1].map(s=>limb([s*.58,.55,.06],s*.0,b=>{
+    for(let i=0;i<8;i++){b.at.makeRotationX(i*PI/4);G(b,0,.4,0,.17,.15,.44,HAFT);G(b,0,.52,0,.19,.05,.46,IRON);if(i%2===0)G(b,0,.08,0,.09,.36,.09,0x8a5a3c);}b.at.identity();G(b,s*.05,-.13,0,.2,.26,.26,BRASS);
+  }))
+];
+
+const FOES={
+  slab:{name:'Gravestone bearer',h:1.9,does:'Slow and steady, with a headstone on its back'},
+  crawler:{name:'Bone crawler',h:.9,isNew:1,does:'Drags itself low to the ground. Easy to overlook'},
+  wick:{name:'Walking candle',h:1.2,does:'Quick and brittle'},
+  monk:{name:'Candle monk',h:2.4,isNew:1,does:'Swings a lantern that leaves fire on the ground'},
+  wizard:{name:'Wizard',h:3,far:1,does:'Charges, then throws a hex bolt'},
+  tome:{name:'Flying spellbook',h:2.1,fly:.25,isNew:1,far:1,does:'Circles you and flings sharp pages'},
+  hound:{name:'Bone hound',h:1.3,isNew:1,does:'Crouches, then pounces. Sidestep it'},
+  huntsman:{name:'Huntsman',h:2.8,isNew:1,far:1,does:'Keeps his distance, takes aim and shoots'},
+  casket:{name:'Risen coffin',h:3.3,does:'Slow, tough and hits hard'},
+  digger:{name:'Gravedigger',h:2.4,isNew:1,does:'Sweeps a wide arc with his spade'},
+  shade:{name:'Shade',h:2.2,fly:.2,isNew:1,does:'Drifts straight through walls and hills'},
+  widow:{name:'Drowned widow',h:2.5,fly:.1,isNew:1,does:'Wails to slow anyone standing close'},
+  guard:{name:'Hollow guard',h:2.3,isNew:1,does:'Shield blocks most frontal damage. Get behind it'},
+  lancer:{name:'Hollow lancer',h:2.8,isNew:1,does:'Lowers its lance and charges in a straight line'},
+  bat:{name:'Crypt bat',h:2.2,fly:.2,isNew:1,does:'Swoops in from above in flocks'},
+  rat:{name:'Plague rat',h:.7,isNew:1,does:'Tiny, very fast and always in packs'},
+  witch:{name:'Broom witch',h:3.1,fly:.3,isNew:1,far:1,does:'Flies overhead and drops bottles of brew'},
+  cauldron:{name:'Walking cauldron',h:1.8,isNew:1,does:'Spills a poison pool when it breaks'},
+  ringer:{name:'Bell ringer',h:1.8,isNew:1,does:'His bell speeds up every foe near him. Kill him first'},
+  gargoyle:{name:'Gargoyle',h:2.7,fly:.35,isNew:1,does:'Hovers, then dives. Heavy stone armor'},
+  hand:{name:'Grasping hand',h:1.2,isNew:1,does:'Scuttles on its fingers and grabs your legs'},
+  waxbrute:{name:'Wax brute',h:2.5,isNew:1,does:'Big and slow. Leaves hot wax behind it'},
+  totem:{name:'Hex totem',h:2.6,isNew:1,does:'Hops along and shields the foes around it'},
+  boar:{name:'Thornboar',h:1.6,isNew:1,does:'Lowers its tusks and knocks you back'},
+  urn:{name:'Ash urn',h:1.5,isNew:1,does:'Small and quick. Bursts into a choking cloud'},
+  wisp:{name:'Corpse light',h:1.9,fly:.2,isNew:1,does:'Floats up close, flares, then explodes'},
+  hammerer:{name:'Hollow hammerer',h:2.9,isNew:1,does:'Slow overhead smash that cracks the ground'},
+  spider:{name:'Crypt spider',h:1.2,isNew:1,far:1,does:'Climbs anything and spits slowing webs'},
+  scarecrow:{name:'Scarecrow',h:2.7,isNew:1,does:'Freezes while you look at it. Runs when you turn away'},
+  prisoner:{name:'Chained prisoner',h:2.4,isNew:1,does:'Swings an iron ball in a wide circle'},
+  headless:{name:'Headless thrower',h:2.6,isNew:1,far:1,does:'Hurls his own skull, which rolls back to him'},
+  candelabra:{name:'Candelabra',h:2.8,isNew:1,far:1,does:'Lobs a fireball from each of its five candles'},
+  undertaker:{name:'Undertaker',h:3.4,isNew:1,far:1,does:'Flicks a fan of coffin nails from range'},
+  harpist:{name:'Ghost harpist',h:2.5,fly:.15,isNew:1,far:1,does:'Each chord sends a cutting wave of sound'},
+  ballista:{name:'Walking ballista',h:2.3,isNew:1,far:1,does:'Plants its legs, then fires a bolt that pierces'},
+  bellcannon:{name:'Bell cannon',h:2.1,isNew:1,far:1,does:'Rolls into range and lobs burning clappers'},
+  coffinling:{name:'Coffinlings',h:1.6,scale:1.5,isNew:1,does:'Little coffins that keep tumbling off its back'},
+  bellimp:{name:'Bell imps',h:1.8,scale:1.5,isNew:1,does:'Drop from his robe and swarm you while he winds up'},
+  pallbearer:{name:'The Pallbearer',h:7,w:5.2,scale:1.9,does:'Raises both fists, then slams a ring into the ground. Jump it'},
+  tollkeeper:{name:'The Tollkeeper',h:7,w:5.4,scale:2,does:'Slams a wider ring and throws a fan of hex bolts. Faster below half health'}
+};
+const PHASES=[
+  {name:'First Toll',foes:['slab','hand','crawler','headless'],lasts:'1 min',text:'A gentle start. Slow dead close in while a few throw from the back.'},
+  {name:'Candle Vigil',foes:['wick','waxbrute','monk','candelabra'],lasts:'1 min',text:'Fire takes over. Fast candles chase while wax and flame cover the ground.'},
+  {name:'Hex Hour',foes:['wizard','tome','totem'],lasts:'1 min',text:'Spells from the ground and from the air.'},
+  {name:'The Hunt',foes:['hound','huntsman','boar'],lasts:'1 min 15 s',text:'Hounds and boars drive you into the open for the huntsmen.'},
+  {name:'Coffin Road',foes:['casket','urn','digger','undertaker'],lasts:'1 min 15 s',boss:'pallbearer',minion:'coffinling',text:'Fewer foes, but tough ones, with ash clouds between them.'},
+  {name:'Pale Procession',foes:['shade','wisp','widow','harpist'],lasts:'1 min 15 s',text:'Walls stop protecting you, and corpse lights chase you out of corners.'},
+  {name:'Hollow Guard',foes:['guard','hammerer','lancer','ballista'],lasts:'1 min 15 s',text:'Shields hold you in place for the charge, the hammer and the siege bolts.'},
+  {name:'Wings and Teeth',foes:['bat','rat','spider'],lasts:'1 min 30 s',text:'The biggest, fastest swarm of the night.'},
+  {name:'Witching Hour',foes:['witch','cauldron','scarecrow'],lasts:'1 min 30 s',text:'Poison above and below, and something that only moves behind your back.'},
+  {name:'The Last Toll',foes:['ringer','gargoyle','prisoner','bellcannon'],lasts:'1 min 30 s',boss:'tollkeeper',minion:'bellimp',text:'The Tollkeeper’s own servants make the final stand.'}
+];
+const roman=['I','II','III','IV','V','VI','VII','VIII','IX','X'];
+const gl=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});gl.toneMapping=T.ACESFilmicToneMapping;gl.toneMappingExposure=1.3;
+gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFSoftShadowMap;
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const parts={};
+function forge(kind){
+  const root=new T.Group(),list=parts[kind]??=MODEL[kind].map(p=>{const b=new Batch();p.fn(b);return Object.keys(b.m).map(t=>[b.geo(t),mats[t],t!=='glow'])});
+  root.userData.limbs=MODEL[kind].map((p,i)=>{const g=new T.Group();g.position.set(...p.pivot);for(const [geo,mat,shadow] of list[i]){const m=new T.Mesh(geo,mat);m.castShadow=m.receiveShadow=shadow;g.add(m)}root.add(g);return g});
+  root.scale.setScalar(FOES[kind].scale||1);root.userData.kind=kind;return root;
+}
+function stage(kinds,big){
+  const scene=new T.Scene();scene.background=new T.Color(0x4b3d58);scene.fog=new T.Fog(0x4b3d58,26,60);
+  scene.add(new T.HemisphereLight(0xb3a8d8,0x6a4c58,2.6));
+  const sun=new T.DirectionalLight(0xffc0a0,3.4);sun.position.set(-7,13,11);sun.castShadow=true;sun.shadow.mapSize.setScalar(2048);sun.shadow.normalBias=.05;
+  Object.assign(sun.shadow.camera,{left:-13,right:13,top:13,bottom:-13,far:45});scene.add(sun);
+  const floorTex=tex.flag.clone();floorTex.repeat.set(44,44);
+  const ground=new T.Mesh(new T.PlaneGeometry(120,120),new T.MeshLambertMaterial({map:floorTex,color:0x55586a}));ground.rotation.x=-PI/2;ground.receiveShadow=true;scene.add(ground);
+  const foes=(big?[kinds[0],...Array(6).fill(kinds[1])]:kinds).map((k,i)=>{const f=forge(k);f.userData.x=i;scene.add(f);return f});
+  return {scene,foes,tall:max(...kinds.map(k=>FOES[k].h))};
+}
+const shows=[];
+function row(kinds,info,big){
+  const el=document.createElement('section');el.className='phase'+(big?' boss':'');
+  el.innerHTML=`<div>${info}</div><figure><canvas role="img" aria-label="${kinds.map(k=>FOES[k].name).join(', ')}"></canvas><ul>${kinds.map(k=>`<li><b>${FOES[k].name}</b>${FOES[k].far?'<em>Ranged</em>':''}${FOES[k].does}${FOES[k].isNew&&!row.seen.has(k)?'<i>New foe</i>':''}</li>`).join('')}</ul></figure>`;
+  kinds.forEach(k=>row.seen.add(k));document.querySelector('main').append(el);
+  const canvas=el.querySelector('canvas'),show={canvas,...stage(kinds,big),big,on:false};
+  shows.push(show);new IntersectionObserver(([e])=>show.on=e.isIntersecting,{rootMargin:'200px'}).observe(canvas);
+}
+row.seen=new Set();
+PHASES.forEach((p,i)=>{
+  row(p.foes,`<span class="num">Phase ${roman[i]}</span><h2>${p.name}</h2><p>${p.text}</p><dl><dt>Lasts</dt><dd>About ${p.lasts}${p.boss?', boss included':''}</dd></dl>`);
+  if(p.boss)row([p.boss,p.minion],`<span class="num">Phase ${roman[i]} boss</span><h2>${FOES[p.boss].name}</h2><p>${i===4?'A coffin grown huge, hauling the dead on its back. Coffinlings keep climbing down to fight.':'He rang the bell that woke them, and now he wears it. Bell imps pour from his robe until he falls.'}</p><dl><dt>Ends</dt><dd>${i===4?'Phase VI begins':'Dawn breaks and you win'}</dd></dl>`,true);
+});
+const cam=new T.PerspectiveCamera(24,1,.1,120);
+function draw(show,t){
+  const {canvas,scene,foes,tall,big}=show,w=canvas.clientWidth,h=round(min(w*(big?.62:.42),big?560:420)),dpr=min(devicePixelRatio,2);
+  if(!w)return;
+  if(canvas.width!==round(w*dpr)||canvas.height!==round(h*dpr)){canvas.width=round(w*dpr);canvas.height=round(h*dpr);canvas.style.height=h+'px'}
+  gl.setPixelRatio(1);gl.setSize(canvas.width,canvas.height,false);
+  const aspect=w/h,view=max(2.9,tall*1.5,foes.length>3&&!big?foes.length*2.75/aspect:0),d=view/2/Math.tan(cam.fov*PI/360);
+  cam.aspect=aspect;foes.forEach((f,i)=>{
+    if(!big)f.position.x=((i+.5)/foes.length-.5)*view*aspect;
+    else if(!i)f.position.x=-.25*view*aspect;
+    else{const [x,z]=[[.04,1.8],[.1,-2.2],[.2,2.4],[.25,-1.2],[.36,1.6],[.42,-2.4]][i-1];f.position.x=x*view*aspect;f.position.z=z}
+  });
+  cam.position.set(0,tall*.5+d*.16,d);cam.lookAt(0,tall*.5-.02*view,0);cam.updateProjectionMatrix();
+  for(const f of foes){
+    const k=f.userData.kind,c=t*(k==='wick'||k==='hound'||k==='rat'||k==='bat'||k==='urn'||FOES[k].name.endsWith('s')?9:k==='casket'||FOES[k].scale?2.6:4.4)+f.userData.x,s=sin(c),floats=FOES[k].fly??(k==='wizard'?.12:0);
+    f.rotation.y=-.42+.3*sin(t*.5+f.userData.x*.7);f.position.y=floats?floats+.08*sin(t*3+f.userData.x):s*s*(k==='totem'?.3:k==='wick'?.19:.05);
+    f.rotation.z=s*(k==='casket'||FOES[k].scale?.05:.035);
+    f.userData.limbs.forEach((g,i)=>g.rotation[MODEL[k][i].axis||'x']=MODEL[k][i].base+s*.75*MODEL[k][i].swing);
+  }
+  gl.render(scene,cam);canvas.getContext('2d').drawImage(gl.domElement,0,0);
+}
+let first=true;
+gl.setAnimationLoop(ms=>{const t=calm?.6:ms/1000;for(const s of shows)if(first||s.on)draw(s,t);first=false});
+window.study={shows,draw,FOES,PHASES};
+</script>
+</html>

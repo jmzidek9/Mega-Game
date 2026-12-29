@@ -1,0 +1,2 @@
+# The same line endings for both players, or every line looks changed in a merge
+* text=auto eol=lf

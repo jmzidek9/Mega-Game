@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tollgrave • Robot</title>
+<style>
+body{margin:0;background:#100f19;color:#ffe3ad;display:grid;place-items:center;height:100vh;overflow:hidden}
+main{position:relative;width:min(100vw,150vh);aspect-ratio:1.5;background:radial-gradient(ellipse at 32% 48%,#5a3a48,transparent 52%),radial-gradient(ellipse at 80% 52%,#303348,transparent 48%),#100e19}
+canvas{width:100%;position:absolute;top:0;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+h1,p{position:absolute;left:5%;margin:0;font:small-caps 2.5vmin Georgia;letter-spacing:.25em;top:5%;z-index:1;pointer-events:none}
+p{top:9%;font-size:3.45vmin;letter-spacing:.05em;color:#fff1d8}
+footer{position:absolute;bottom:3%;width:100%;text-align:center;font:max(12px,1.8vmin) Georgia;z-index:1;pointer-events:none}
+button{position:absolute;right:5%;top:5%;z-index:1;padding:.6em 1.2em;font:max(14px,2vmin) Georgia;color:#ffe3ad;background:#2a1d24;border:1px solid #c98f45;cursor:pointer}
+button:hover,button:focus-visible{background:#6d2230}
+</style>
+<main><h1>Tollgrave</h1><p>Robot</p><button>Walk</button><footer>Drag, or use the left and right arrow keys, to turn the robot. Scroll to zoom.</footer></main>
+<script>
+// Study page. The game does not use this model yet.
+// +Z faces forward. Joint names and pivots match createWizard and createVampire, so the shared gait fits.
+function createRobot(T) {
+  const armor=0x2c2d38, red=0xc2182b, trim=0x5b5e6e, dark=0x17171e, black=0x08080b, glow=0xff1626, core=0xffc4b4;
+  const materials=new Map(), cube=new T.BoxGeometry(), gem=new T.OctahedronGeometry(), up=new T.Vector3(0,1,0), {lerp}=T.MathUtils;
+  // Metal needs something to reflect. This tiny painted studio travels with the model: pale sky, a bright horizon band, two light strips, dark floor.
+  const sky=new Uint8Array(64*32*4);
+  for(let y=0;y<32;y++)for(let x=0;x<64;x++){
+    const v=y/31, strip=v>.45&&v<.9&&(Math.abs(x-14)<3||Math.abs(x-45)<4);
+    const k=strip?1:v<.44?.1+v*.35:v<.54?.8:.3+(v-.54)*.75;
+    sky.set([k*235,k*242,k*255,255].map(Math.round),(y*64+x)*4);
+  }
+  const studio=new T.DataTexture(sky,64,32); studio.mapping=T.EquirectangularReflectionMapping; studio.colorSpace=T.SRGBColorSpace;
+  studio.magFilter=studio.minFilter=T.LinearFilter; studio.needsUpdate=true;
+  function group(parent,name,x=0,y=0,z=0){
+    const g=new T.Group(); g.name=name; g.position.set(x,y,z); parent?.add(g); return g;
+  }
+  function mesh(g,geo,c,x=0,y=0,z=0){
+    if(!materials.has(c)) materials.set(c,c===glow||c===core ? new T.MeshBasicMaterial({color:c,side:T.DoubleSide,toneMapped:false}) :
+      new T.MeshStandardMaterial({color:c,flatShading:true,side:T.DoubleSide,metalness:c===black?.2:.62,roughness:c===dark||c===black?.5:.3,envMap:studio,envMapIntensity:1.15}));
+    const m=new T.Mesh(geo,materials.get(c)); m.position.set(x,y,z); g.add(m); return m;
+  }
+  function box(g,c,x,y,z,w,h,d){const m=mesh(g,cube,c,x,y,z);m.scale.set(w,h,d);return m}
+  function jewel(g,c,x,y,z,w,h,d){const m=mesh(g,gem,c,x,y,z);m.scale.set(w,h,d);return m}
+  function bar(g,c,a,b,w,d=w){
+    const v=new T.Vector3(...b).sub(new T.Vector3(...a)), m=box(g,c,...a,w,v.length(),d);
+    m.position.addScaledVector(v,.5); m.quaternion.setFromUnitVectors(up,v.normalize()); return m;
+  }
+  const tris=(g,c,v)=>{const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(v,3));geo.computeVertexNormals();return mesh(g,geo,c)};
+  // Sculpted armor: stacked ten-sided rings [y, half width, front z, back z, x shift] with a crease down the front and back.
+  const ring=([y,w,f,b,x=0])=>[[0,f*1.13],[w*.56,f],[w,f*.3],[w,b*.3],[w*.56,b],[0,b*1.08],[-w*.56,b],[-w,b*.3],[-w,f*.3],[-w*.56,f]].map(([a,z])=>[a+x,y,z]);
+  function loft(g,c,rows){
+    const v=[], rings=rows.map(ring);
+    for(let k=1;k<rings.length;k++)for(let i=0;i<10;i++){
+      const n=(i+1)%10,a=rings[k-1][i],b=rings[k-1][n],d=rings[k][i],e=rings[k][n]; v.push(...a,...b,...e,...a,...e,...d);
+    }
+    for(const r of [rings[0],rings.at(-1)])for(let i=1;i<9;i++)v.push(...r[0],...r[i],...r[i+1]);
+    return tris(g,c,v);
+  }
+  // A thin plate through any outline of 3D points, thickened backwards by the vector d.
+  function facet(g,c,p,d){
+    const q=p.map(a=>a.map((n,i)=>n+d[i])), v=[];
+    for(let i=1;i<p.length-1;i++)v.push(...p[0],...p[i],...p[i+1],...q[0],...q[i+1],...q[i]);
+    for(let i=0;i<p.length;i++){const n=(i+1)%p.length;v.push(...p[i],...q[i],...q[n],...p[i],...q[n],...p[n])}
+    return tris(g,c,v);
+  }
+  // Lay a flat outline over a lofted body, floating by lift. It is cut wherever the body has a crease, so the body never pokes through. dir -1 covers the back.
+  function clad(g,c,rows,pts,lift,s=1,dir=1,thick=.03){
+    const at=y=>{let k=1;while(k<rows.length-1&&y>rows[k][0])k++;const a=rows[k-1],b=rows[k],t=T.MathUtils.clamp((y-a[0])/(b[0]-a[0]),0,1);return [lerp(a[1],b[1],t),Math.abs(dir>0?lerp(a[2],b[2],t):lerp(a[3],b[3],t))]};
+    const lay=([x,y],o=lift)=>{const [w,f]=at(y),h=w*.56,u=Math.abs(x);return [x*s,y,dir*(o+(u<h?lerp(f*(dir>0?1.13:1.08),f,u/h):lerp(f,f*.3,Math.min(1,(u-h)/(w-h)))))]};
+    const cut=(p,d)=>{ // keep the side where d is positive
+      const o=[];
+      p.forEach((a,i)=>{const b=p[(i+1)%p.length],m=d(a),n=d(b);if(m>=0)o.push(a);if(m*n<0){const t=m/(m-n);o.push([lerp(a[0],b[0],t),lerp(a[1],b[1],t)])}});
+      return o;
+    };
+    const v=[],deep=-(thick+lift*.6)+lift;
+    for(const tri of T.ShapeUtils.triangulateShape(pts.map(p=>new T.Vector2(...p)),[]))for(let k=1;k<rows.length;k++){
+      const a=rows[k-1],b=rows[k],h=y=>.56*lerp(a[1],b[1],(y-a[0])/(b[0]-a[0]));
+      let band=tri.map(i=>pts[i]);
+      if(k>1)band=cut(band,p=>p[1]-a[0]);
+      if(k<rows.length-1)band=cut(band,p=>b[0]-p[1]);
+      const parts=[[-1,1],[1,1],[-1,-1],[1,-1]].map(([o,e])=>cut(cut(band,p=>o*(p[0]*e-h(p[1]))),p=>p[0]*e));
+      for(const q of parts)for(let i=1;i<q.length-1;i++)v.push(...lay(q[0]),...lay(q[i]),...lay(q[i+1]));
+    }
+    pts.forEach((a,i)=>{const b=pts[(i+1)%pts.length],n=6,q=k=>[lerp(a[0],b[0],k/n),lerp(a[1],b[1],k/n)];
+      for(let k=0;k<n;k++){const A=lay(q(k)),B=lay(q(k+1)),C=lay(q(k),deep),D=lay(q(k+1),deep);v.push(...A,...C,...D,...A,...D,...B)}});
+    return tris(g,c,v);
+  }
+  const root=group(null,'Robot'), hips=group(root,'hips',0,1.04),
+    torso=group(hips,'torso',0,.18), head=group(torso,'head',0,.68,.025);
+
+  // Big armored head: black helmet, red cheeks, slanted eyes of light, no mouth
+  loft(head,dark,[[-.14,.17,.14,-.16],[.02,.14,.12,-.14],[.12,.15,.12,-.14]]);
+  const skull=[[.02,.15,.2,-.1],[.12,.24,.27,-.2],[.27,.275,.29,-.26],[.42,.275,.28,-.27],[.53,.23,.22,-.23],[.6,.14,.1,-.15]];
+  loft(head,dark,skull);
+  for(const s of [-1,1]){
+    const mask=(c,pts,lift,thick)=>clad(head,c,skull,pts,lift,s,1,thick);
+    mask(black,[[.02,.29],[.06,.36],[.262,.42],[.262,.285],[.15,.23],[.04,.23]],.008);
+    mask(glow,[[.045,.3],[.235,.388],[.235,.298],[.13,.25]],.022,.01);
+    mask(core,[[.085,.303],[.2,.357],[.2,.308],[.13,.275]],.03,.008);
+    mask(armor,[[0,.335],[.05,.345],[.272,.44],[.26,.5],[.15,.575],[0,.592]],.05,.05);
+    mask(red,[[0,.355],[.036,.4],[.056,.55],[0,.585]],.075,.05);
+    mask(trim,[[0,.36],[.028,.335],[.038,.235],[0,.195]],.055,.04);
+    mask(red,[[.045,.222],[.14,.222],[.268,.275],[.245,.16],[.15,.1],[.045,.145]],.042,.05);
+    for(const y of [.196,.153])mask(glow,[[.1,y],[.2,y+.032],[.196,y+.012],[.1,y-.02]],.05,.008);
+    mask(trim,[[0,.11],[.05,.135],[.145,.095],[.1,.02],[0,.01]],.055,.05);
+    // Thick ear guards and short horns
+    facet(head,armor,[[s*.27,.46,.1],[s*.29,.33,.13],[s*.265,.18,.1],[s*.24,.08,-.02],[s*.265,.18,-.17],[s*.28,.4,-.2]],[s*.06,0,0]);
+    bar(head,glow,[s*.343,.38,-.1],[s*.337,.23,.03],.02,.032);
+    facet(head,trim,[[s*.15,.52,.14],[s*.19,.63,.03],[s*.23,.67,-.34],[s*.21,.52,-.25],[s*.18,.44,-.22]],[s*.055,0,0]);
+  }
+  // One heavy red fin over the top
+  facet(head,red,[[-.04,.5,.3],[-.04,.66,.16],[-.04,.725,-.02],[-.04,.745,-.42],[-.04,.6,-.31],[-.04,.44,-.27]],[.08,0,0]);
+  facet(head,glow,[[-.046,.625,.14],[-.046,.69,-.03],[-.046,.7,-.28],[-.046,.64,-.05]],[.092,0,0]);
+  for(let i=0;i<2;i++)clad(head,i?armor:red,skull,[[-.18,.47-i*.17],[.18,.47-i*.17],[.2,.37-i*.17],[0,.3-i*.17],[-.2,.37-i*.17]],.03,1,-1,.04);
+
+  // Barrel chest
+  const trunk=[[-.13,.235,.18,-.18],[.04,.25,.2,-.2],[.2,.31,.23,-.23],[.36,.38,.25,-.25],[.52,.39,.24,-.25],[.62,.24,.15,-.18]];
+  loft(torso,dark,trunk);
+  for(const s of [-1,1]){
+    const lay=(c,pts,lift,dir=1,thick=.05)=>clad(torso,c,trunk,pts,lift,s,dir,thick);
+    lay(armor,[[.07,.47],[.1,.33],[.23,.29],[.375,.35],[.388,.51],[.3,.57],[.12,.605]],.065);
+    lay(red,[[.1,.31],[.12,.2],[.22,.15],[.33,.25],[.372,.33],[.23,.268]],.048);
+    lay(glow,[[.1,.328],[.23,.288],[.37,.344],[.368,.322],[.23,.263],[.102,.304]],.055,1,.02);
+    for(const y of [.12,.005])lay(trim,[[0,y],[.19,y-.005],[.175,y-.09],[0,y-.1]],.034);
+    facet(torso,red,[[s*.13,.6,.14],[s*.2,.72,.0],[s*.4,.6,-.04],[s*.4,.55,.17],[s*.16,.56,.21]],[0,-.07,-.02]);
+    facet(torso,armor,[[s*.13,.63,-.06],[s*.2,.72,.0],[s*.4,.6,-.04],[s*.36,.5,-.27],[s*.1,.54,-.25]],[0,-.04,.05]);
+    lay(armor,[[.07,.54],[.25,.56],[.372,.47],[.3,.28],[.16,.16],[.07,.24]],.048,-1);
+    lay(glow,[[.12,.5],[.3,.485],[.25,.33],[.226,.336],[.268,.46],[.12,.475]],.058,-1,.012);
+    lay(red,[[.06,.2],[.16,.12],[.14,-.02],[.06,-.06]],.035,-1);
+  }
+  // Heart: a kite of red light
+  jewel(torso,black,0,.44,.28,.115,.175,.07); jewel(torso,trim,0,.44,.292,.1,.155,.07);
+  jewel(torso,glow,0,.44,.31,.074,.124,.07); jewel(torso,core,0,.44,.345,.034,.074,.045);
+  // Heavy spine
+  box(torso,glow,0,.2,-.22,.035,.56,.08);
+  for(let i=0;i<4;i++){const y=-.04+i*.15;loft(torso,trim,[[y-.055,.05,.05,-.04],[y,.08,.06,-.1],[y+.055,.05,.05,-.04]]).position.z=-.18-Math.min(i,2)*.045}
+
+  const pelvis=[[-.14,.13,.13,-.13],[-.03,.255,.2,-.2],[.08,.245,.19,-.19],[.11,.19,.14,-.14]];
+  loft(hips,dark,pelvis);
+  for(const s of [-1,1]){
+    clad(hips,red,pelvis,[[0,.05],[.1,.09],[.215,.07],[.14,-.02],[0,-.13]],.045,s,1,.05);
+    clad(hips,armor,pelvis,[[0,.09],[.19,.09],[.2,.0],[0,-.09]],.035,s,-1,.05);
+  }
+  jewel(hips,glow,0,.035,.272,.034,.06,.025);
+
+  for(const s of [-1,1]){
+    const side=s>0?'L':'R', p=(x,y,z=0)=>[s*x,y,z];
+    // Slabs of armor hang at the back, short enough to clear a stride
+    const tail=group(torso,'tail'+side,s*.03,-.1,-.23);
+    facet(tail,armor,[p(0,.03),p(.19,.03),p(.25,-.22,-.02),p(.19,-.46,-.03),p(.04,-.34,-.02)],[0,0,.05]);
+    facet(tail,red,[p(.045,-.03,-.025),p(.155,-.03,-.025),p(.2,-.22,-.045),p(.165,-.36,-.05),p(.07,-.28,-.045)],[0,0,.04]);
+    bar(tail,glow,p(.1,-.06,-.032),p(.135,-.26,-.052),.024);
+    tail.rotation.x=.1;
+    const guard=group(hips,'guard'+side,s*.26,.07,0);
+    facet(guard,armor,[p(0,.03,.12),p(.03,.04,-.11),p(.1,-.16,-.12),p(.1,-.26,0),p(.08,-.16,.14)],[-s*.06,0,0]);
+
+    const leg=group(hips,'leg'+side,s*.2,-.06); leg.rotation.z=s*.06; leg.rotation.y=s*.12;
+    const thigh=[[-.36,.085,.09,-.09],[-.2,.12,.13,-.125],[-.02,.125,.13,-.13],[.05,.08,.08,-.08]];
+    loft(leg,dark,thigh);
+    clad(leg,armor,thigh,[[-.09,-.01],[.09,-.01],[.115,-.12],[.08,-.27],[-.08,-.27],[-.115,-.12]],.03,1,1,.04);
+    const shin=group(leg,'shin'+side,0,-.38), calf=[[-.44,.128,.14,-.14],[-.3,.136,.15,-.16],[-.12,.125,.135,-.15],[.02,.1,.11,-.1],[.06,.07,.08,-.07]];
+    loft(shin,armor,calf);
+    for(const k of [-1,1])facet(shin,red,[[0,.13,.17],[k*.09,.07,.13],[k*.095,-.03,.13],[0,-.1,.19]],[0,0,-.06]);
+    clad(shin,trim,calf,[[-.06,-.14],[.06,-.14],[.085,-.24],[.06,-.36],[-.06,-.36],[-.085,-.24]],.025,1,1,.04);
+    bar(shin,glow,p(.131,-.1,-.005),p(.14,-.32,-.005),.02,.036);
+    // Stomping boot with a red toe cap
+    loft(shin,trim,[[-.53,.15,.3,-.165],[-.475,.152,.295,-.17],[-.41,.135,.17,-.155],[-.36,.13,.14,-.145]]);
+    loft(shin,red,[[-.505,.138,.15,-.1],[-.44,.128,.12,-.12],[-.385,.08,.04,-.1]]).position.z=.2;
+
+    // Boulder shoulders, short upper arm, huge forearm and fist
+    const arm=group(torso,'arm'+side,s*.53,.49); arm.rotation.z=s*.24; arm.rotation.x=.05;
+    const cap=group(arm,'cap',s*.05,0), dome=[[-.14,.19,.2,-.2],[-.02,.205,.215,-.215],[.1,.165,.17,-.17],[.165,.08,.085,-.085]];
+    loft(cap,armor,dome); loft(cap,red,[[-.185,.2,.21,-.21],[-.115,.214,.225,-.225]]);
+    for(const d of [1,-1])clad(cap,glow,dome,[[-.1,-.03],[0,-.005],[.1,-.03],[.1,-.055],[0,-.03],[-.1,-.055]],.012,1,d,.02);
+    facet(cap,red,[p(.0,.15,.035),p(.17,.04,.035),p(.27,.25,.035)],[0,0,-.07]);
+    loft(arm,dark,[[-.4,.075,.08,-.08],[-.25,.09,.095,-.095],[-.05,.085,.09,-.09]]);
+    const fore=group(arm,'fore'+side,0,-.38); fore.rotation.x=-.42; fore.rotation.z=-s*.12;
+    const cuff=[[-.36,.138,.145,-.145],[-.26,.152,.16,-.16],[-.1,.128,.135,-.135],[.02,.092,.095,-.095],[.06,.06,.06,-.06]];
+    loft(fore,armor,cuff); loft(fore,trim,[[-.385,.13,.135,-.135],[-.335,.148,.155,-.155]]);
+    for(const d of [1,-1]){
+      clad(fore,red,cuff,[[-.055,-.03],[.055,-.03],[.09,-.14],[.095,-.27],[0,-.31],[-.095,-.27],[-.09,-.14]],.025,1,d,.04);
+      clad(fore,glow,cuff,[[-.018,-.08],[.018,-.08],[.018,-.25],[-.018,-.25]],.034,1,d,.015);
+    }
+    facet(fore,trim,[p(.13,-.3,.025),p(.14,-.12,.025),p(.23,.1,.025),p(.215,-.14,.025)],[0,0,-.05]);
+    const hand=group(fore,'hand'+side,0,-.4);
+    loft(hand,dark,[[-.1,.095,.07,-.075],[-.02,.1,.085,-.09],[.05,.08,.07,-.07]]);
+    facet(hand,armor,[[-.08,.01,-.105],[.08,.01,-.105],[.09,-.08,-.1],[-.09,-.08,-.1]],[0,0,.04]);
+    for(let j=0;j<3;j++){
+      const x=(j-1)*.066,a=[x,-.085,-.03],b=[x*1.04,-.165,-.012],c=[x*1.04,-.2,.06];
+      bar(hand,trim,a,b,.058,.066); bar(hand,dark,b,c,.056,.06); jewel(hand,red,b[0],b[1]+.004,b[2]-.02,.036,.036,.036);
+    }
+    const a=[-s*.085,-.02,.04],b=[-s*.12,-.09,.07]; bar(hand,trim,a,b,.06); bar(hand,dark,b,[-s*.085,-.15,.095],.056);
+  }
+  // The Broken Halo: three bladed arcs around a ring of light, about the size of a shield. Each hand has one, and only the hand holding it shows it.
+  const at=(a,r)=>[Math.sin(a)*r,Math.cos(a)*r];
+  // A third, much bigger one spins behind his shoulders.
+  for(const s of [-1,1,0]){
+    const ring=s?group(root.getObjectByName(s>0?'handL':'handR'),s>0?'ringL':'ringR',s*.1,-.47,.02):group(torso,'blade',0,.47,-.54); ring.rotation.y=s*.5; ring.visible=s<1; if(!s)ring.scale.setScalar(1.8);
+    for(let i=0;i<3;i++){
+      const arc=group(ring,'',0,0,0); arc.rotation.z=.75+i*Math.PI*2/3;
+      const flat=(c,pts,d)=>mesh(arc,new T.ExtrudeGeometry(new T.Shape(pts.map(p=>new T.Vector2(...p))),{depth:d,bevelEnabled:false}),c,0,0,-d/2);
+      const sweep=(r0,r1,a0,a1)=>{const n=6,o=[],q=[];for(let k=0;k<=n;k++){const t=k/n,a=lerp(a0,a1,t);o.push(at(a,r1(t)));q.unshift(at(a,r0))}return [...o,...q]};
+      flat(armor,sweep(.265,t=>.325+.035*t,0,1.45),.075);
+      flat(red,[at(1.45,.36),at(1.8,.43),at(1.55,.29),at(1.45,.265)],.06);
+      flat(red,[at(.45,.33),at(.8,.42),at(.88,.342)],.05);
+      flat(glow,sweep(.235,()=>.262,.05,1.6),.045);
+    }
+  }
+  // Bulk: thicken the armor on each joint without moving the joints themselves.
+  for(const [name,k] of [['torso',1.1],['hips',1.12],...['L','R'].flatMap(e=>[['leg'+e,1.2],['shin'+e,1.18],['arm'+e,1.12],['fore'+e,1.16],['hand'+e,1.16]])]){
+    const j=root.getObjectByName(name), hull=new T.Group();
+    hull.add(...j.children.filter(o=>o.isMesh||o.name==='cap')); hull.scale.set(k,1,k); j.add(hull);
+  }
+  head.scale.setScalar(1.13);
+  // One mesh for each color on each joint keeps the draw calls low.
+  const joints=[]; root.traverse(o=>{if(o.isGroup)joints.push(o)});
+  for(const g of joints){
+    const kinds=new Map();
+    for(const m of g.children.filter(o=>o.isMesh)){
+      m.updateMatrix();
+      const geo=(m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone()).applyMatrix4(m.matrix);
+      if(!kinds.has(m.material))kinds.set(m.material,[]);
+      kinds.get(m.material).push(geo.attributes.position.array); g.remove(m);
+    }
+    for(const [material,parts] of kinds){
+      const v=new Float32Array(parts.reduce((n,p)=>n+p.length,0)); let n=0;
+      for(const p of parts){v.set(p,n);n+=p.length}
+      const geo=new T.BufferGeometry(); geo.setAttribute('position',new T.BufferAttribute(v,3)); geo.computeVertexNormals();
+      g.add(new T.Mesh(geo,material));
+    }
+  }
+  return root;
+}
+</script>
+<script type="module">
+import * as T from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true}),canvas=renderer.domElement;
+renderer.setSize(2400,1600,false);
+canvas.tabIndex=0;canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Robot shown from the front and back');
+document.querySelector('main').append(canvas);
+const scene=new T.Scene(), camera=new T.OrthographicCamera(-2.85,2.85,1.9,-1.9,.1,30);
+camera.position.set(0,2.72,10);camera.lookAt(0,1.48,0);
+scene.add(new T.HemisphereLight(0xfffaff,0xffc4b0,1.13));
+function light(c,k,x,y,z){
+  const l=new T.DirectionalLight(c,k);l.position.set(x,y,z);scene.add(l);
+}
+light(0xffe4c4,2.18,-4,6,4);light(0x9fc8ff,1.02,4,2,3);light(0x80ebff,3,3,3,-4);
+const robot=createRobot(T),views=[];
+for(const [x,angle,size] of [[-1.05,.3,1],[1.5,Math.PI+.44,.77]]){
+  const m=robot.clone();m.rotation.y=angle;m.position.set(x,size===1?-.055:.16,0);m.scale.setScalar(size);scene.add(m);views.push(m);
+  for(let i=1;i<=32;i++){
+    const shadow=new T.Mesh(new T.CircleGeometry(i*.023*size,48),new T.MeshBasicMaterial({color:0x080710,transparent:true,opacity:.058}));
+    shadow.rotation.x=-Math.PI/2;shadow.position.set(x,m.position.y+.064*size,0);scene.add(shadow);
+  }
+}
+const rigs=views.map(m=>{const j={root:m};m.traverse(o=>{if(o.isGroup&&o!==m){j[o.name]=o;o.userData.rest=o.rotation.clone();o.userData.y=o.position.y}});return j});
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches,button=document.querySelector('button');
+let walking=false,walk=0,stride=0,last=0;
+button.onclick=()=>{walking=!walking;button.textContent=walking?'Stand':'Walk'};
+function pose(j,t){
+  const set=(n,x=0,y=0,z=0)=>{const o=j[n],r=o.userData.rest;o.rotation.set(r.x+x,r.y+y,r.z+z)};
+  const idle=calm?0:1-walk,swing=Math.sin(stride),breath=Math.sin(t*2)*idle;
+  j.hips.position.y=j.hips.userData.y+walk*(Math.abs(Math.cos(stride))*.06-.05)-.006*(1+breath)*idle;
+  set('hips',0,swing*.1*walk,swing*.04*walk);
+  set('torso',.07*walk+.012*breath,-swing*.2*walk,-swing*.05*walk);
+  set('head',-.04*walk,swing*.1*walk+(calm?0:Math.sin(t*.7)*.12*idle),0);
+  for(const [L,s] of [['L',1],['R',-1]]){
+    const k=swing*s;
+    set('leg'+L,-k*.62*walk);set('shin'+L,(.12+.75*Math.max(0,Math.cos(stride)*s))*walk);
+    set('arm'+L,k*.6*walk+.02*breath,0,s*.02*breath);set('fore'+L,-.35*walk-.03*breath);
+    set('tail'+L,(.16+Math.max(0,k)*.3)*walk);
+  }
+}
+function draw(){for(const j of rigs){pose(j,last);j.blade.rotation.z=calm?0:-last*3.2%(2*Math.PI);}renderer.render(scene,camera)}
+renderer.setAnimationLoop(ms=>{
+  const t=ms/1000,dt=Math.min(.05,t-last);last=t;
+  walk+=((walking?1:0)-walk)*Math.min(1,dt*8);stride+=dt*7.5*walk;draw();
+});
+const turn=a=>{for(const m of views)m.rotation.y+=a;draw()};
+canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
+canvas.onpointermove=e=>{if(e.buttons)turn(e.movementX*.01)};
+// Zoom toward the pointer.
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const r=canvas.getBoundingClientRect(),before=camera.zoom;
+  camera.zoom=Math.min(5,Math.max(1,before*Math.exp(-e.deltaY*.0012)));
+  if(camera.zoom===1){home();return}
+  const k=1/before-1/camera.zoom;
+  camera.translateX(((e.clientX-r.left)/r.width*2-1)*2.85*k);camera.translateY((1-(e.clientY-r.top)/r.height*2)*1.9*k);
+  camera.updateProjectionMatrix();draw();
+},{passive:false});
+function home(){camera.zoom=1;camera.position.set(0,2.72,10);camera.updateProjectionMatrix();draw()}
+addEventListener('keydown',e=>{const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(d)turn(d*.15)});
+</script>

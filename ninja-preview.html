@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tollgrave • Ninja</title>
+<style>
+body{margin:0;background:#100f19;color:#ffe3ad;display:grid;place-items:center;height:100vh;overflow:hidden}
+main{position:relative;width:min(100vw,150vh);aspect-ratio:1.5;background:radial-gradient(ellipse at 32% 48%,#5b5f7c,transparent 56%),radial-gradient(ellipse at 80% 52%,#4a5570,transparent 52%),#100e19}
+canvas{width:100%;position:absolute;top:0;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+h1,p{position:absolute;left:5%;margin:0;font:small-caps 2.5vmin Georgia;letter-spacing:.25em;top:5%;z-index:1;pointer-events:none}
+p{top:9%;font-size:3.45vmin;letter-spacing:.05em;color:#fff1d8}
+footer{position:absolute;bottom:3%;width:100%;text-align:center;font:max(12px,1.8vmin) Georgia;z-index:1;pointer-events:none}
+button{position:absolute;right:5%;top:5%;z-index:1;padding:.6em 1.2em;font:max(14px,2vmin) Georgia;color:#ffe3ad;background:#2a1d24;border:1px solid #c98f45;cursor:pointer}
+button:hover,button:focus-visible{background:#6d2230}
+#view{right:calc(5% + 6.6em)}
+#swords{right:calc(5% + 15.4em)}
+@media(max-aspect-ratio:1/1){footer{font-size:2.8vw}button{font-size:3vw}h1{top:2%}p{top:7%}}
+</style>
+<main><h1>Tollgrave</h1><p>Ninja</p><button>Walk</button><button id="swords">Draw swords</button><button id="view">Player view</button><footer>Drag or use ← → to turn · Scroll to zoom · R to reset</footer></main>
+<script>
+// Study page. The game does not use this model yet.
+// +Z faces forward. Joint names and pivots match createWizard and createVampire, so the shared gait fits.
+function createNinja(T) {
+  const suit=0x17181f, under=0x0b0b10, fold=0x2b2d39, lacquer=0x2c2f40, wrap=0x565867, strap=0x4b3730, leather=0x5d4236,
+    skin=0xf6d9c6, brow=0x2a2024, white=0xffffff, steel=0xb9c2d6, edge=0xeef3ff, jade=0x27a878, glow=0x5dffb8;
+  const metals=new Set([lacquer,steel,edge]);
+  const materials=new Map(), cube=new T.BoxGeometry(), gem=new T.OctahedronGeometry(), up=new T.Vector3(0,1,0), {lerp}=T.MathUtils;
+  // Metal needs something to reflect. This tiny painted studio travels with the model: pale sky, a bright horizon band, two light strips, dark floor.
+  const sky=new Uint8Array(64*32*4);
+  for(let y=0;y<32;y++)for(let x=0;x<64;x++){
+    const v=y/31, strip=v>.45&&v<.9&&(Math.abs(x-14)<3||Math.abs(x-45)<4);
+    const k=strip?1:v<.44?.1+v*.35:v<.54?.8:.3+(v-.54)*.75;
+    sky.set([k*235,k*242,k*255,255].map(Math.round),(y*64+x)*4);
+  }
+  const studio=new T.DataTexture(sky,64,32); studio.mapping=T.EquirectangularReflectionMapping; studio.colorSpace=T.SRGBColorSpace;
+  studio.magFilter=studio.minFilter=T.LinearFilter; studio.needsUpdate=true;
+  function group(parent,name,x=0,y=0,z=0){
+    const g=new T.Group(); g.name=name; g.position.set(x,y,z); parent?.add(g); return g;
+  }
+  function mesh(g,geo,c,x=0,y=0,z=0){
+    if(!materials.has(c)) materials.set(c,c===glow||c===white ? new T.MeshBasicMaterial({color:c,side:T.DoubleSide,toneMapped:false}) :
+      new T.MeshStandardMaterial({color:c,flatShading:true,side:T.DoubleSide,metalness:metals.has(c)?.6:0,roughness:metals.has(c)?.3:.88,envMap:studio,envMapIntensity:1.15}));
+    const m=new T.Mesh(geo,materials.get(c)); m.position.set(x,y,z); g.add(m); return m;
+  }
+  function box(g,c,x,y,z,w,h,d){const m=mesh(g,cube,c,x,y,z);m.scale.set(w,h,d);return m}
+  function jewel(g,c,x,y,z,w,h,d){const m=mesh(g,gem,c,x,y,z);m.scale.set(w,h,d);return m}
+  function bar(g,c,a,b,w,d=w){
+    const v=new T.Vector3(...b).sub(new T.Vector3(...a)), m=box(g,c,...a,w,v.length(),d);
+    m.position.addScaledVector(v,.5); m.quaternion.setFromUnitVectors(up,v.normalize()); return m;
+  }
+  const tris=(g,c,v)=>{const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(v,3));geo.computeVertexNormals();return mesh(g,geo,c)};
+  // Stacked ten-sided rings [y, half width, front z, back z, x shift] with a crease down the front and back.
+  const ring=([y,w,f,b,x=0])=>[[0,f*1.13],[w*.56,f],[w,f*.3],[w,b*.3],[w*.56,b],[0,b*1.08],[-w*.56,b],[-w,b*.3],[-w,f*.3],[-w*.56,f]].map(([a,z])=>[a+x,y,z]);
+  function loft(g,c,rows){
+    const v=[], rings=rows.map(ring);
+    for(let k=1;k<rings.length;k++)for(let i=0;i<10;i++){
+      const n=(i+1)%10,a=rings[k-1][i],b=rings[k-1][n],d=rings[k][i],e=rings[k][n]; v.push(...a,...b,...e,...a,...e,...d);
+    }
+    for(const r of [rings[0],rings.at(-1)])for(let i=1;i<9;i++)v.push(...r[0],...r[i],...r[i+1]);
+    return tris(g,c,v);
+  }
+  // A thin plate through any outline of 3D points, thickened backwards by the vector d.
+  function facet(g,c,p,d){
+    const q=p.map(a=>a.map((n,i)=>n+d[i])), v=[];
+    for(let i=1;i<p.length-1;i++)v.push(...p[0],...p[i],...p[i+1],...q[0],...q[i+1],...q[i]);
+    for(let i=0;i<p.length;i++){const n=(i+1)%p.length;v.push(...p[i],...q[i],...q[n],...p[i],...q[n],...p[n])}
+    return tris(g,c,v);
+  }
+  // Lay a flat outline over a lofted body, floating by lift. It is cut wherever the body has a crease, so the body never pokes through. dir -1 covers the back.
+  function clad(g,c,rows,pts,lift,s=1,dir=1,thick=.03){
+    const at=y=>{let k=1;while(k<rows.length-1&&y>rows[k][0])k++;const a=rows[k-1],b=rows[k],t=T.MathUtils.clamp((y-a[0])/(b[0]-a[0]),0,1);return [lerp(a[1],b[1],t),Math.abs(dir>0?lerp(a[2],b[2],t):lerp(a[3],b[3],t))]};
+    const lay=([x,y],o=lift)=>{const [w,f]=at(y),h=w*.56,u=Math.abs(x);return [x*s,y,dir*(o+(u<h?lerp(f*(dir>0?1.13:1.08),f,u/h):lerp(f,f*.3,Math.min(1,(u-h)/(w-h)))))]};
+    const cut=(p,d)=>{ // keep the side where d is positive
+      const o=[];
+      p.forEach((a,i)=>{const b=p[(i+1)%p.length],m=d(a),n=d(b);if(m>=0)o.push(a);if(m*n<0){const t=m/(m-n);o.push([lerp(a[0],b[0],t),lerp(a[1],b[1],t)])}});
+      return o;
+    };
+    const v=[],deep=-(thick+lift*.6)+lift;
+    for(const tri of T.ShapeUtils.triangulateShape(pts.map(p=>new T.Vector2(...p)),[]))for(let k=1;k<rows.length;k++){
+      const a=rows[k-1],b=rows[k],h=y=>.56*lerp(a[1],b[1],(y-a[0])/(b[0]-a[0]));
+      let band=tri.map(i=>pts[i]);
+      if(k>1)band=cut(band,p=>p[1]-a[0]);
+      if(k<rows.length-1)band=cut(band,p=>b[0]-p[1]);
+      const parts=[[-1,1],[1,1],[-1,-1],[1,-1]].map(([o,e])=>cut(cut(band,p=>o*(p[0]*e-h(p[1]))),p=>p[0]*e));
+      for(const q of parts)for(let i=1;i<q.length-1;i++)v.push(...lay(q[0]),...lay(q[i]),...lay(q[i+1]));
+    }
+    pts.forEach((a,i)=>{const b=pts[(i+1)%pts.length],n=6,q=k=>[lerp(a[0],b[0],k/n),lerp(a[1],b[1],k/n)];
+      for(let k=0;k<n;k++){const A=lay(q(k)),B=lay(q(k+1)),C=lay(q(k),deep),D=lay(q(k+1),deep);v.push(...A,...C,...D,...A,...D,...B)}});
+    return tris(g,c,v);
+  }
+  const discGeo=new T.CylinderGeometry(1,1,1,8);
+  function disc(g,c,x,y,z,r,d,axis='z'){
+    const m=mesh(g,discGeo,c,x,y,z);m.scale.set(r,d,r);
+    if(axis==='z')m.rotation.x=Math.PI/2;
+    if(axis==='x')m.rotation.z=Math.PI/2;
+    return m;
+  }
+  // Bevelled rectangular sections.
+  function block(g,c,x,y,z,w,h,d,b=.025){
+    const a=w/2,k=h/2;
+    return facet(g,c,[[-a+b,k],[a-b,k],[a,k-b],[a,b-k],[a-b,-k],[b-a,-k],[-a,b-k],[-a,k-b]].map(([u,v])=>[x+u,y+v,z+d/2]),[0,0,-d]);
+  }
+  // A four-pointed throwing star with a hole in the middle.
+  function shuriken(g,x,y,z,r,turn=0){
+    const star=(R,k,hole)=>{
+      const shape=new T.Shape([...Array(8)].map((_,i)=>{const a=i*Math.PI/4,q=i%2?R*k:R;return new T.Vector2(Math.sin(a)*q,Math.cos(a)*q)}));
+      shape.holes.push(new T.Path([...Array(8)].map((_,i)=>new T.Vector2(Math.cos(i*Math.PI/4)*hole,Math.sin(i*Math.PI/4)*hole)))); return shape;
+    };
+    for(const [c,R,k,d] of [[steel,r,.36,.022],[under,r*.36,.8,.032]]){
+      const m=mesh(g,new T.ExtrudeGeometry(star(R,k,r*.13),{depth:d,bevelEnabled:false}).translate(0,0,-d/2),c,x,y,z);m.rotation.z=turn;
+    }
+  }
+  const root=group(null,'Ninja'), hips=group(root,'hips',0,1.04),
+    torso=group(hips,'torso',0,.18), head=group(torso,'head',0,.68,.025);
+
+  // Fair face in the gap between hood and mask
+  loft(head,skin,[[-.05,.17,.18,-.12],[.14,.27,.275,-.2],[.3,.29,.29,-.24],[.45,.26,.26,-.22]]);
+  const veil=[[-.09,.14,.16,-.16],[.0,.23,.265,-.24],[.1,.3,.315,-.3],[.165,.314,.322,-.32]];
+  loft(head,suit,veil);
+  facet(head,suit,[[-.17,.155,.33],[0,.238,.385],[.17,.155,.33],[0,.06,.375]],[0,0,-.1]); // cloth drawn over the nose
+  for(const s of [-1,1]){
+    clad(head,fold,veil,[[0,.055],[.27,.145],[.29,.105],[0,.0]],.02,s,1,.03);
+    clad(head,under,veil,[[0,-.0],[.2,.075],[.21,.045],[0,-.045]],.014,s,1,.03);
+    // Narrow eyes under heavy brows
+    facet(head,brow,[[s*.052,.232,.318],[s*.085,.297,.318],[s*.225,.33,.292],[s*.24,.272,.284],[s*.17,.224,.3]],[0,0,-.02]);
+    facet(head,white,[[s*.07,.24,.326],[s*.1,.283,.326],[s*.212,.308,.303],[s*.218,.272,.3],[s*.16,.238,.311]],[0,0,-.02]);
+    jewel(head,glow,s*.139,.267,.322,.033,.037,.014);
+    jewel(head,under,s*.139,.267,.333,.013,.024,.01);
+    bar(head,brow,[s*.04,.297,.34],[s*.24,.357,.304],.042,.045);
+  }
+  // Hood
+  loft(head,suit,[[.13,.322,.08,-.325],[.38,.332,.08,-.335]]);
+  const cowl=[[.345,.33,.325,-.33],[.45,.338,.332,-.345],[.555,.285,.28,-.305],[.635,.17,.165,-.2],[.665,.06,.06,-.09]];
+  loft(head,suit,cowl);
+  for(const s of [-1,1]){
+    facet(head,suit,[[0,.345,.392],[s*.2,.385,.35],[s*.342,.38,.12],[s*.342,.43,.12],[s*.2,.46,.35],[0,.46,.385]],[0,0,-.09]);
+    facet(head,suit,[[s*.342,.4,.13],[s*.29,.36,.235],[s*.29,.17,.235],[s*.342,.12,.1]],[-s*.05,0,-.07]);
+    clad(head,fold,cowl,[[0,.465],[.2,.5],[.332,.475],[.336,.425],[.2,.45],[0,.405]],.045,s,1,.05);
+    clad(head,fold,cowl,[[0,.475],[.332,.475],[.336,.425],[0,.415]],.03,s,-1,.05);
+  }
+  facet(head,suit,[[-.03,.5,.33],[-.03,.61,.2],[-.03,.69,.0],[-.03,.635,-.21],[-.03,.5,-.37]],[.06,0,0]); // seam over the crown
+  // Lacquered brow guard with one jade stone
+  for(const s of [-1,1]){
+    clad(head,lacquer,cowl,[[0,.555],[.12,.535],[.165,.46],[0,.4]],.075,s,1,.07);
+    clad(head,steel,cowl,[[0,.43],[.16,.488],[.17,.458],[0,.395]],.088,s,1,.07);
+  }
+  jewel(head,jade,0,.492,.44,.036,.045,.03);
+  // Knot at the back, with two loose ends
+  block(head,fold,0,.45,-.405,.13,.115,.1);
+  for(const s of [1,-1]){
+    const k=group(head,'knot'+(s>0?'L':'R'),s*.03,.44,-.43);k.rotation.set(.42,0,s*.3);
+    facet(k,fold,[[-.045,0,0],[.045,0,0],[.075,-.3,.01],[.055,-.52,-.01],[0,-.45,0],[-.055,-.5,.01],[-.06,-.27,-.01]],[0,0,.028]);
+    box(k,jade,.004,-.375,-.002,.128,.028,.042);
+  }
+
+  // Close jacket, crossed left over right
+  const trunk=[[-.13,.25,.18,-.18],[.04,.265,.2,-.2],[.2,.31,.23,-.225],[.36,.365,.255,-.25],[.52,.37,.24,-.245],[.62,.23,.15,-.17]];
+  loft(torso,suit,trunk);
+  clad(torso,under,trunk,[[-.13,.6],[.13,.6],[0,.3]],.008,1,1,.02);
+  clad(torso,fold,trunk,[[.09,.605],[.2,.59],[.05,.27],[-.06,.3]],.022,-1,1,.03);
+  clad(torso,fold,trunk,[[.09,.605],[.2,.59],[-.06,.045],[-.18,.045]],.038,1,1,.04);
+  clad(torso,jade,trunk,[[.2,.59],[.222,.587],[-.037,.045],[-.06,.045]],.04,1,1,.03);
+  for(const s of [-1,1]){
+    clad(torso,lacquer,trunk,[[.2,.47],[.345,.5],[.355,.33],[.27,.21],[.17,.25],[.215,.36]],.04,s,1,.04);
+    clad(torso,under,trunk,[[.05,.1],[.25,.14],[.25,.115],[.05,.075]],.012,s,-1,.03);
+  }
+  // Harness for the swords: over both shoulders and crossed behind
+  for(const s of [-1,1]){
+    clad(torso,strap,trunk,[[.23,.6],[.31,.585],[.335,.46],[.262,.46]],.055,s,1,.05);
+    bar(torso,strap,[s*.268,.6,.15],[s*.262,.612,-.17],.08,.045);
+    clad(torso,strap,trunk,[[.22,.6],[.31,.58],[-.2,.02],[-.262,.09]],s>0?.03:.022,s,-1,.03);
+    disc(torso,steel,s*.297,.475,.262,.03,.026);
+  }
+  // Scarf wound twice around the neck
+  loft(torso,fold,[[.555,.27,.27,-.25],[.615,.335,.335,-.3],[.69,.31,.31,-.285],[.72,.24,.24,-.23]]);
+  loft(torso,suit,[[.665,.27,.285,-.27],[.72,.302,.315,-.285],[.775,.25,.26,-.24]]);
+  facet(torso,fold,[[.05,.65,.39],[.2,.62,.36],[.23,.46,.35],[.17,.36,.345],[.12,.42,.36],[.07,.38,.365]],[0,0,-.04]);
+  // Sash with a jade cord
+  loft(torso,fold,[[-.15,.275,.222,-.22],[-.12,.3,.24,-.237],[.0,.3,.243,-.238],[.035,.28,.226,-.222]]);
+  loft(torso,jade,[[-.072,.309,.249,-.246],[-.04,.309,.249,-.246]]);
+  block(torso,suit,.02,-.055,.292,.135,.15,.07,.03);
+  for(const x of [-.02,.045])bar(torso,jade,[x,-.06,.335],[x-.015,-.27,.33],.02);
+  for(const x of [-.035,.03])jewel(torso,steel,x,-.285,.33,.022,.036,.022);
+
+  const pelvis=[[-.17,.15,.14,-.14],[-.05,.27,.21,-.21],[.08,.265,.2,-.2],[.11,.2,.15,-.15]];
+  loft(hips,suit,pelvis);
+  facet(hips,suit,[[-.12,.03,.25],[.12,.03,.25],[.135,-.24,.27],[0,-.31,.275],[-.135,-.24,.27]],[0,0,-.035]);
+  facet(hips,fold,[[-.135,-.24,.274],[-.137,-.205,.272],[0,-.272,.279],[.137,-.205,.272],[.135,-.24,.274],[0,-.312,.28]],[0,0,-.045]);
+
+  // The pouch on his right hip, open and full of shuriken
+  const pouch=group(hips,'pouch',-.365,-.1,.1); pouch.rotation.set(.0,-1.08,-.05);
+  block(pouch,strap,0,-.02,0,.31,.25,.17,.045);
+  block(pouch,leather,0,-.035,.078,.27,.2,.05,.04);
+  block(pouch,leather,0,.075,-.07,.31,.17,.035,.03);
+  box(pouch,under,0,.098,.012,.25,.012,.12);
+  for(const x of [-.105,.105]){box(pouch,strap,x,-.035,.11,.03,.21,.02);disc(pouch,steel,x,.02,.124,.016,.012)}
+  shuriken(pouch,-.09,.155,-.025,.145,.25); shuriken(pouch,.085,.185,.012,.15,-.1); shuriken(pouch,-.01,.135,.052,.13,.7);
+  shuriken(pouch,0,-.045,.124,.1,0);
+
+  for(const s of [-1,1]){
+    const side=s>0?'L':'R', p=(x,y,z=0)=>[s*x,y,z];
+    // Split jacket skirt at the back
+    const tail=group(torso,'tail'+side,s*.02,-.12,-.225);
+    facet(tail,suit,[p(0,.02),p(.225,.02,.04),p(.27,-.2,.02),p(.245,-.47,-.01),p(.13,-.4,-.02),p(.02,-.5,-.03)],[0,0,.04]);
+    facet(tail,fold,[p(.02,-.5,-.036),p(.13,-.4,-.026),p(.245,-.47,-.016),p(.248,-.43,-.014),p(.13,-.355,-.024),p(.02,-.455,-.034)],[0,0,.052]);
+    tail.rotation.x=.1;
+
+    // Loose trousers bound below the knee, split-toed boots
+    const leg=group(hips,'leg'+side,s*.2,-.06); leg.rotation.z=s*.06; leg.rotation.y=s*.12;
+    loft(leg,suit,[[-.42,.14,.15,-.15],[-.33,.182,.19,-.185],[-.14,.178,.178,-.178],[.03,.15,.15,-.15],[.07,.09,.09,-.09]]);
+    const shin=group(leg,'shin'+side,0,-.38), calf=[[-.44,.112,.12,-.12],[-.28,.128,.135,-.148],[-.08,.142,.148,-.155],[.0,.12,.125,-.13]];
+    loft(shin,under,calf);
+    for(let i=0;i<5;i++){const y=-.405+i*.074,w=.128+i*.006;loft(shin,i%2?wrap:fold,[[y-.034,w-.006,w,-w-.008],[y+.012,w+.006,w+.012,-w-.018],[y+.034,w-.002,w+.003,-w-.01]])}
+    facet(shin,lacquer,[p(0,.07,.2),p(.095,.035,.17),p(.1,-.2,.155),p(.055,-.35,.155),p(0,-.38,.185),p(-.055,-.35,.155),p(-.1,-.2,.155),p(-.095,.035,.17)],[0,0,-.05]);
+    facet(shin,steel,[p(0,-.05,.206),p(.103,-.085,.174),p(.103,-.12,.172),p(0,-.085,.206),p(-.103,-.12,.172),p(-.103,-.085,.174)],[0,0,-.05]);
+    loft(shin,suit,[[-.5,.135,.2,-.165],[-.45,.138,.185,-.165],[-.385,.125,.135,-.145]]);
+    for(const k of [-1,1])loft(shin,suit,[[-.5,k<0?.052:.076,.17,-.1],[-.45,k<0?.05:.074,.15,-.1],[-.405,k<0?.038:.058,.06,-.1]]).position.set(s*(k<0?-.086:.055),0,.17);
+    loft(shin,wrap,[[-.53,.148,.21,-.172],[-.495,.148,.21,-.172]]);
+    for(const k of [-1,1])loft(shin,wrap,[[-.53,k<0?.058:.082,.18,-.1],[-.497,k<0?.058:.082,.18,-.1]]).position.set(s*(k<0?-.086:.055),0,.17);
+
+    // Short sleeve, bare upper arm, bound forearm and fingerless glove
+    const arm=group(torso,'arm'+side,s*.5,.49); arm.rotation.z=s*.26; arm.rotation.x=.05;
+    loft(arm,skin,[[-.42,.092,.098,-.098],[-.28,.112,.118,-.115],[-.1,.105,.11,-.11]]);
+    loft(arm,suit,[[-.225,.158,.165,-.165],[-.08,.172,.178,-.178],[.06,.16,.165,-.165],[.14,.085,.09,-.09]]);
+    loft(arm,fold,[[-.245,.158,.165,-.165],[-.2,.166,.173,-.173]]);
+    // Two tiers of lacquered shoulder armor laced in jade
+    loft(arm,steel,[[-.118,.2,.207,-.207],[-.09,.2,.207,-.207]]);
+    loft(arm,lacquer,[[-.1,.194,.2,-.2],[.02,.182,.188,-.188]]);
+    loft(arm,jade,[[.012,.186,.192,-.192],[.036,.186,.192,-.192]]);
+    loft(arm,steel,[[.032,.194,.2,-.2],[.056,.194,.2,-.2]]);
+    loft(arm,lacquer,[[.05,.188,.194,-.194],[.13,.14,.145,-.145],[.17,.07,.075,-.075]]);
+    const fore=group(arm,'fore'+side,0,-.38); fore.rotation.x=-.42; fore.rotation.z=-s*.12;
+    loft(fore,under,[[-.37,.1,.105,-.105],[-.1,.122,.128,-.128],[.03,.1,.105,-.105]]);
+    for(let i=0;i<5;i++){const y=-.335+i*.073,w=.112+i*.005;loft(fore,i%2?wrap:fold,[[y-.034,w-.004,w,-w],[y+.012,w+.008,w+.012,-w-.012],[y+.034,w,w+.004,-w-.004]])}
+    facet(fore,lacquer,[p(.112,-.33,.05),p(.13,-.35,0),p(.112,-.33,-.05),p(.126,-.08,-.075),p(.148,.03,0),p(.126,-.08,.075)],[-s*.06,0,0]);
+    bar(fore,steel,p(.13,-.32,0),p(.146,.005,0),.02,.026);
+    const hand=group(fore,'hand'+side,0,-.4);
+    loft(hand,suit,[[-.1,.085,.075,-.075],[-.02,.1,.09,-.09],[.05,.085,.08,-.08]]);
+    loft(hand,jade,[[.035,.096,.092,-.092],[.06,.096,.092,-.092]]);
+    for(let j=0;j<4;j++){
+      const z=.063-j*.043,a=[s*.03,-.08,z],b=[s*.035,-.158,z],c=[-s*.035,-.178,z];
+      bar(hand,suit,a,b,.05,.04); bar(hand,skin,b,c,.046,.038);
+    }
+    bar(hand,suit,[-s*.05,-.02,.07],[-s*.085,-.08,.095],.05); bar(hand,skin,[-s*.085,-.08,.095],[-s*.07,-.145,.09],.044);
+  }
+
+  // Two katanas crossed on his back. Each sword is its own group, held at the middle of the grip, so it can be drawn from its scabbard.
+  const curve=d=>.075*(d/1.2)**2;
+  for(const s of [1,-1]){
+    const side=s>0?'L':'R', saya=group(torso,'saya'+side,0,.27,s>0?-.375:-.475); saya.rotation.z=-s*.66;
+    const run=(g,c,top,from,to,x0,x1,depth,n=7)=>{ // a strip that follows the curve of the sword
+      for(let i=0;i<n;i++){
+        const a=lerp(from,to,i/n),b=lerp(from,to,(i+1)/n),A=curve(a)*s,B=curve(b)*s;
+        facet(g,c,[[A+x0*s,top-a,depth/2],[A+x1*s,top-a,depth/2],[B+x1*s,top-b,depth/2],[B+x0*s,top-b,depth/2]],[0,0,-depth]);
+      }
+    };
+    run(saya,lacquer,.47,0,1.2,-.056,.056,.075); run(saya,under,.47,.02,1.18,-.03,.03,.09);
+    run(saya,steel,.47,0,.045,-.064,.064,.092,1); run(saya,steel,.47,1.13,1.215,-.062,.062,.088,1);
+    run(saya,jade,.47,.2,.3,-.063,.063,.09,2); run(saya,strap,.47,.52,.6,-.066,.066,.094,1);
+    const sword=group(saya,'katana'+side,0,.7,0);
+    run(sword,steel,-.2,0,1.1,-.036,.014,.026); run(sword,edge,-.2,0,1.1,.012,.036,.014);
+    facet(sword,edge,[[curve(1.1)*s-.036*s,-1.3,.007],[curve(1.1)*s+.036*s,-1.3,.007],[curve(1.16)*s-.03*s,-1.385,.007]],[0,0,-.014]);
+    block(sword,steel,0,-.205,0,.045,.04,.05,.008);
+    disc(sword,steel,0,-.18,0,.118,.022,'y'); disc(sword,lacquer,0,-.166,0,.1,.02,'y');
+    block(sword,under,0,.015,0,.066,.35,.07,.012);
+    for(let i=0;i<4;i++)for(const z of [-1,1])jewel(sword,jade,0,-.105+i*.082,z*.035,.024,.034,.012);
+    for(let i=0;i<5;i++)box(sword,fold,0,-.146+i*.082,0,.078,.024,.08);
+    block(sword,steel,0,.205,0,.082,.05,.086,.014);
+  }
+  head.scale.setScalar(1.08);
+  // One mesh for each color on each joint keeps the draw calls low.
+  const joints=[]; root.traverse(o=>{if(o.isGroup)joints.push(o)});
+  for(const g of joints){
+    const kinds=new Map();
+    for(const m of g.children.filter(o=>o.isMesh)){
+      m.updateMatrix();
+      const geo=(m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone()).applyMatrix4(m.matrix);
+      if(!kinds.has(m.material))kinds.set(m.material,[]);
+      kinds.get(m.material).push(geo.attributes.position.array); g.remove(m);
+    }
+    for(const [material,parts] of kinds){
+      const v=new Float32Array(parts.reduce((n,p)=>n+p.length,0)); let n=0;
+      for(const p of parts){v.set(p,n);n+=p.length}
+      const geo=new T.BufferGeometry(); geo.setAttribute('position',new T.BufferAttribute(v,3)); geo.computeVertexNormals();
+      g.add(new T.Mesh(geo,material));
+    }
+  }
+  return root;
+}
+</script>
+<script type="module">
+import * as T from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true}),canvas=renderer.domElement;
+renderer.setSize(2400,1600,false);
+canvas.tabIndex=0;canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Ninja shown from the front and back');
+document.querySelector('main').append(canvas);
+const scene=new T.Scene(), camera=new T.OrthographicCamera(-2.85,2.85,1.9,-1.9,.1,30);
+camera.position.set(0,2.72,10);camera.lookAt(0,1.48,0);
+scene.add(new T.HemisphereLight(0xfffaff,0xffc4b0,1.13));
+function light(c,k,x,y,z){
+  const l=new T.DirectionalLight(c,k);l.position.set(x,y,z);scene.add(l);
+}
+light(0xffe4c4,2.18,-4,6,4);light(0x9fc8ff,1.02,4,2,3);light(0x80ebff,3,3,3,-4);
+const ninja=createNinja(T),views=[];
+for(const [x,angle,size] of [[-.96,.28,1],[1.46,Math.PI+.48,.81]]){
+  const m=ninja.clone();m.rotation.y=angle;m.position.set(x,size===1?-.055:.16,0);m.scale.setScalar(size);scene.add(m);views.push(m);
+  for(let i=1;i<=32;i++){
+    const shadow=new T.Mesh(new T.CircleGeometry(i*.023*size,48),new T.MeshBasicMaterial({color:0x080710,transparent:true,opacity:.058}));
+    shadow.rotation.x=-Math.PI/2;shadow.position.set(x,m.position.y+.064*size,0);scene.add(shadow);
+  }
+}
+const rigs=views.map(m=>{const j={root:m};m.traverse(o=>{if(o.isGroup&&o!==m){j[o.name]=o;o.userData.rest=o.rotation.clone();o.userData.y=o.position.y}});return j});
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches,button=document.querySelector('button');
+let drawn=false,walking=false,walk=0,stride=0,last=0;
+button.onclick=()=>{walking=!walking;button.textContent=walking?'Stand':'Walk'};
+// Move each sword between its scabbard and the hand on its side.
+const swords=document.getElementById('swords');
+swords.onclick=()=>{
+  drawn=!drawn;swords.textContent=drawn?'Sheathe swords':'Draw swords';
+  for(const j of rigs)for(const [L,s] of [['L',1],['R',-1]]){
+    const k=j['katana'+L];
+    if(drawn){j['hand'+L].add(k);k.position.set(0,-.12,.01);k.rotation.set(-1.75,0,s*.12)}
+    else{j['saya'+L].add(k);k.position.set(0,.7,0);k.rotation.set(0,0,0)}
+  }
+};
+function pose(j,t){
+  const set=(n,x=0,y=0,z=0)=>{const o=j[n],r=o.userData.rest;o.rotation.set(r.x+x,r.y+y,r.z+z)};
+  const idle=calm?0:1-walk,swing=Math.sin(stride),breath=Math.sin(t*2)*idle;
+  j.hips.position.y=j.hips.userData.y+walk*(Math.abs(Math.cos(stride))*.06-.05)-.006*(1+breath)*idle;
+  set('hips',0,swing*.1*walk,swing*.04*walk);
+  set('torso',.07*walk+.012*breath,-swing*.2*walk,-swing*.05*walk);
+  set('head',-.04*walk,swing*.1*walk+(calm?0:Math.sin(t*.7)*.12*idle),0);
+  for(const [L,s] of [['L',1],['R',-1]]){
+    const k=swing*s;
+    set('leg'+L,-k*.62*walk);set('shin'+L,(.12+.75*Math.max(0,Math.cos(stride)*s))*walk);
+    set('arm'+L,k*(s<0?.32:.6)*walk+.02*breath,0,s*.02*breath);set('fore'+L,-.35*walk-.03*breath);
+    set('tail'+L,(.16+Math.max(0,-k)*.5)*walk);set('knot'+L,(.55+.12*Math.sin(t*9+s))*walk+.03*breath,0,s*.05*breath);
+    if(drawn){set('arm'+L,k*.25*walk-.25,0,s*.12);set('fore'+L,-.55)}
+  }
+}
+const player=new T.PerspectiveCamera(68,1.5,.1,30);
+player.position.set(1.58,1.7+7.5*Math.sin(.3),7.5*Math.cos(.3));
+player.lookAt(1.58*.68,1.7,0);
+let battle=false;
+const view=document.getElementById('view');
+function layout(){
+  views[0].position.x=battle?0:-.96;
+  views[0].rotation.y=battle?Math.PI:.28;
+  views[1].rotation.y=Math.PI+.48;
+  views[1].visible=!battle;
+  scene.children.filter(m=>m.isMesh).forEach(m=>m.visible=!battle);
+  view.textContent=battle?'Studio':'Player view';
+  home();
+}
+view.onclick=()=>{battle=!battle;layout()};
+addEventListener('keydown',e=>{if(e.code==='KeyR')layout()});
+function draw(){for(const j of rigs){pose(j,last);}renderer.render(scene,battle?player:camera)}
+renderer.setAnimationLoop(ms=>{
+  const t=ms/1000,dt=Math.min(.05,t-last);last=t;
+  walk+=((walking?1:0)-walk)*Math.min(1,dt*8);stride+=dt*7.5*walk;draw();
+});
+const turn=a=>{for(const m of views)m.rotation.y+=a;draw()};
+canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
+canvas.onpointermove=e=>{if(e.buttons)turn(e.movementX*.01)};
+// Zoom toward the pointer.
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();if(battle)return;
+  const r=canvas.getBoundingClientRect(),before=camera.zoom;
+  camera.zoom=Math.min(5,Math.max(1,before*Math.exp(-e.deltaY*.0012)));
+  if(camera.zoom===1){home();return}
+  const k=1/before-1/camera.zoom;
+  camera.translateX(((e.clientX-r.left)/r.width*2-1)*2.85*k);camera.translateY((1-(e.clientY-r.top)/r.height*2)*1.9*k);
+  camera.updateProjectionMatrix();draw();
+},{passive:false});
+function home(){camera.zoom=1;camera.position.set(0,2.72,10);camera.updateProjectionMatrix();draw()}
+addEventListener('keydown',e=>{const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(d)turn(d*.15)});
+</script>
