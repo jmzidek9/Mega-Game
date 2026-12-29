@@ -3031,6 +3031,7 @@ const SOUNDS={
   rivet:{v:.07,len:.17,takes:3,gap:.07,make(k){k.steel(1450,{len:.08,v:.5});k.tone(880,240,{len:.12,v:.7,type:'square'})}}, // a drone's shot
   forgeLaunch:{v:.25,len:1.2,takes:2,gap:.5,make(k){k.steel(580,{len:.2,v:.6});k.hiss('bandpass',160,2600,{at:.03,a:.16,len:.95,v:.9})}},
   forgeSnap:{v:.15,len:.09,takes:4,gap:.05,make(k){k.tone(1250,620,{len:.04,v:.8,type:'triangle'});k.tone(330,170,{at:.012,len:.07,v:.6,type:'triangle'})}},
+  plateHit:{v:.4,len:.5,takes:4,gap:.12,make(k){k.hiss('highpass',2400,5200,{len:.05,a:.001,v:.7});k.steel(any(880,1020),{len:.32,v:.6,wet:.15});k.steel(any(2100,2400),{at:.006,len:.16,v:.3})}}, // his armor takes a blow and holds
   // Two losses that must never be mistaken for each other: armor is high, sharp and instant, the golem low, slow and falling.
   plateBreak:{v:.66,len:1.9,takes:2,gap:.3,make(k){k.hiss('highpass',2600,7000,{len:.16,a:.001,v:1});k.tone(1900,240,{len:.09,v:.8,a:.001,type:'triangle'});for(const [i,f] of [2093,2637,3322].entries())k.steel(f,{at:i*.012,len:1.1-.2*i,v:.36,wet:.35,pan:i*.5-.5});for(let i=0;i<9;i++)k.steel(any(1700,4300),{at:.16+i*.075+any(0,.03),len:any(.12,.35),v:.3-.025*i,wet:.3,pan:any(-.8,.8)})}},
   golemFall:{v:.72,len:3,takes:2,gap:.3,make(k){k.throat(118,46,{a:.06,hold:.5,len:1.5,v:1,form:[340,700],wet:.35,shake:26});[50,45,38].forEach((m,i)=>k.bow(m,{at:i*.3,a:.04,hold:.12,len:i>1?1.1:.42,v:.3,lp:[220,900],wet:.4,vibrato:3}));for(let i=0;i<11;i++){const at=.25+i*.1+any(0,.05);k.tone(any(95,170),any(38,55),{at,len:.18,v:.75-.03*i,a:.002,type:'triangle',pan:any(-.6,.6)});k.grit(3,{at,over:.08,v:.5})}k.hiss('lowpass',800,110,{at:.3,len:2.1,a:.35,v:.7,wet:.2})}},
@@ -6284,6 +6285,10 @@ function selfTest() {
     ready('Twin Fangs');{const w=FANGS[n],far=w.wave?1:0;E=[lot(3),lot(-3),lot(11)];for(let i=0;i<3;i++){S.recover=0;basicAttack();run(.35);for(const e of E)e.kx=e.kz=0;}run(.8);
       want('fangs',[lost(E[0]),lost(E[1]),lost(E[2])],[2*w.damage+w.cross+far*w.wave?.damage||2*w.damage+w.cross,0,far?w.wave.damage:0]);}
     // Shuriken Storm: everyone in a loose crowd is cut, nobody twice by one star, and it waits its turn.
+    // Every star has a foe of its own while there are enough, and they share evenly when there are not.
+    for(const many of [24,3]){ready('Shuriken Storm');const w=STORM[n];E=Array.from({length:many},(_,i)=>lot(4+i%6*2.2,(i%5-2)*2.4));castVolley();for(let i=0;i<12&&!umbra.stars.length;i++)run(dt);
+      const on=E.map(e=>umbra.stars.filter(q=>q.goal===e).length);if(on.reduce((a,b)=>a+b,0)<w.stars-1||max(...on)>Math.ceil(w.stars/many))bad.push('stars share '+many+': '+on);
+      if(many>w.stars){const first=new Map();for(let i=0;i<1.2/dt;i++){run(dt);for(const q of umbra.stars)if(q.last&&!q.born&&!first.has(q))first.set(q,q.last);}if(new Set(first.values()).size<first.size*.8)bad.push('first cuts '+new Set(first.values()).size+' of '+first.size);}}
     ready('Shuriken Storm');{const w=STORM[n];E=Array.from({length:8},(_,i)=>lot(5+i%4*3,(i%3-1)*4));castVolley();run(.3);if(!umbra.trails.length||umbra.trails.some(o=>!o.star.gone&&o.pts.at(-1)[3]!==0))bad.push('trail cut short');run(4);const all=E.map(lost),hits=all.reduce((a,b)=>a+b,0)/w.damage;if(all.some(v=>!v&&n>1||v>w.stars*2*w.damage)||hits>w.stars*(w.bounces+1)||hits<w.stars*2)bad.push('stars '+all);if(umbra.stars.length||umbra.trails.length)bad.push('stars left');S.t=min(S.t,u().nextVolley-1);castVolley();if(u().volley)bad.push('stars cooldown');
       {ready('Shuriken Storm');E=[lot(5),lot(5,2)];castVolley();run(3);const got=(lost(E[0])+lost(E[1]))/w.damage/w.stars;if(got<3.2||got>4)bad.push('two foes '+got.toFixed(2));}
       if(w.split){ready('Shuriken Storm');E=Array.from({length:30},(_,i)=>lot(4+i%6*2.4,(i%5-2)*2.6,1));let most=0;castVolley();for(let i=0;i<40;i++){run(dt);most=max(most,umbra.stars.length);}if(most<=w.stars)bad.push('no star split '+most);}}
@@ -6651,6 +6656,9 @@ function selfTest() {
       resetRun();equip(BUILDER);S.lull=1e9;S.taken.Forgeplate=n;const shown=()=>workshop.armor.filter(q=>q.piece.visible);
       drawWorks();ok(!shown().length,'worn too early '+n);forgeCast('armor');S.t+=2;drawWorks();
       ok(shown().length===SUITS[n].length&&shown().every(q=>q.rank===n&&q.piece.position.length()<1e-6),'fit '+n);
+      // A blow it holds costs no health and still shows. The rest of a bigger one gets through.
+      const full=FORGEPLATE[n].hp;dentAt=0;S.safe=0;hurtKnight(5);ok(S.works.armor?.hp===full-5&&S.hp===100&&dentAt>0,'holds '+n);
+      S.safe=0;S.sting=0;hurtKnight(full);ok(!S.works.armor&&S.hp===95&&S.works.nextArmor===S.t+FORGEPLATE[n].cd,'breaks '+n);
     }
     resetRun();return bad;
   })();
@@ -12515,6 +12523,13 @@ function mourn(kind,colors){
   box.append(o);
   S.message=kind==='plates'?'Armor broken':'Golem gone';S.notice=1.8;
 }
+// His armor took a blow and held: a clang and a flash on the blue part of the bar. Red stays for lost health.
+let dentAt=0;
+function dent(){
+  const now=performance.now();if(now<dentAt)return;
+  dentAt=now+150;chime('plateHit');
+  $('plateFill').animate([{filter:'brightness(2.2)'},{filter:'brightness(1)'}],260);
+}
 function absorbPlate(w,damage){
   if(!w.armor||damage<=0)return damage;
   const a=w.armor,used=min(a.hp,damage);
@@ -12523,7 +12538,7 @@ function absorbPlate(w,damage){
     w.nextArmor=S.t+FORGEPLATE[a.rank].cd;
     w.armor=null;
     if(w===S.works)mourn('plates');
-  }
+  }else if(w===S.works)dent();
   return damage-used;
 }
 function hurt(q,damage,foe){
@@ -15667,7 +15682,7 @@ function erupt(x,y,z){
 // ---------- The ninja: Twin Fangs, Shuriken Storm, Severing Wind, Smoke Bomb and Jade Dragon. Casts live in S.umbra, meshes and whatever is in flight in umbra ----------
 // Shuriken Storm. bounces is how many more foes a star flies on to after its first, and split makes a star that kills become two.
 const STORM=[null,
-  {name:'Seven points',color:'#a7f5d6',stars:7,damage:16,bounces:4,cd:7,desc:'Seven steel stars fly out and bounce to whichever foe is nearest.'},
+  {name:'Seven points',color:'#a7f5d6',stars:7,damage:16,bounces:4,cd:7,desc:'Seven steel stars fly out, each at a different foe, and keep bouncing.'},
   {name:'Ten winds',color:'#5dffb8',stars:10,damage:19,bounces:5,cd:6.5,desc:'Ten stars, and each bounces five times.'},
   {name:'Thirteen shadows',color:'#4ff0e0',stars:13,damage:22,bounces:6,cd:6,desc:'Thirteen stars, and each bounces six times.'},
   {name:'Endless storm',color:'#c4ff5e',stars:16,damage:25,bounces:8,cd:5.5,split:true,desc:'Sixteen stars. A star that kills splits in two and both fly on.'}
@@ -15775,7 +15790,8 @@ function advanceCrosses(dt){
   }
 }
 
-// Shuriken Storm. Each star takes a foe in its own slice of the fan, or else the nearest one anywhere, then bounces to whichever foe is nearest.
+// Shuriken Storm. Every star goes for a foe of its own, in its slice of the fan where it can, and bounces to the nearest one no other star is after.
+// Only when every foe in reach is spoken for do stars share, and then evenly.
 // It may come back to one it has cut, but never straight away and never more than twice. With nobody left in reach it is gone at once.
 const FAN=2,STAR_SPEED=36,STAR_SEES=26,STAR_HOP=14,STAR_AGAIN=2,MAXSTARS=140,MAXTRAILS=200,MAXBITS=6000,TRAIL_FADE=.45; // a trail is the whole way a star has flown, and MAXBITS caps the pieces drawn
 function castVolley(){
@@ -15783,11 +15799,11 @@ function castVolley(){
   if(!S.ninja||!rank||S.over||S.down||occupied()||S.t<s.nextVolley)return;
   s.volley={rank,t:0,aim:yaw+PI,id:S.t+1};s.nextVolley=S.t+STORM[rank].cd;
 }
-// Every star already on its way to a foe makes it count as 1.5 m farther, so a volley spreads out instead of flying as one.
 const starTrail=q=>{const l=umbra.trails;if(l.length>=MAXTRAILS)l.shift();l.push(q.trail={pts:[[q.x,q.y,q.z,0]],rank:q.rank,star:q,seed:Math.random()*40,t:0});};
-const starFoe=(q,far,ok)=>{
+// extra(e) adds metres to a foe's distance, and ok(e) rules foes out. Fewer stars on the way always beats closer.
+const starFoe=(q,far,ok,extra)=>{
   let best=null,most=1e9;const busy=new Map();for(const o of umbra.stars)if(o!==q&&o.goal)busy.set(o.goal,(busy.get(o.goal)||0)+1);
-  for(const e of E){if(e.hp<=0||e.broken||e.rise<.55||e===q.last||(q.hits.get(e)||0)>=STAR_AGAIN)continue;const d=hypot(e.x-q.x,e.z-q.z),v=d+min(6,1.5*(busy.get(e)||0));if(d<far&&v<most&&abs(e.y-q.y)<9&&(!ok||ok(e))){most=v;best=e;}}
+  for(const e of E){if(e.hp<=0||e.broken||e.rise<.55||e===q.last||(q.hits.get(e)||0)>=STAR_AGAIN)continue;const d=hypot(e.x-q.x,e.z-q.z),v=d+1e3*(busy.get(e)||0)+(extra?extra(e):0);if(d<far&&v<most&&abs(e.y-q.y)<9&&(!ok||ok(e))){most=v;best=e;}}
   return best;
 };
 function advanceVolley(dt){
@@ -15799,7 +15815,7 @@ function advanceVolley(dt){
       v.thrown=1;const w=STORM[v.rank];
       for(let i=0;i<w.stars&&list.length<MAXSTARS;i++){
         const aim=v.aim+(i/(w.stars-1)-.5)*FAN,q={x:P.x+sin(aim)*.7,y:P.y+1.25,z:P.z+cos(aim)*.7,aim,rank:v.rank,t:0,hop:0,left:w.bounces,hits:new Map(),last:null,goal:null,spin:i};
-        q.goal=starFoe(q,STAR_SEES,e=>{const a=Math.atan2(e.x-P.x,e.z-P.z)-aim;return abs(Math.atan2(sin(a),cos(a)))<FAN/w.stars*.8;})||starFoe(q,STAR_SEES,e=>{const a=Math.atan2(e.x-P.x,e.z-P.z)-v.aim;return abs(Math.atan2(sin(a),cos(a)))<1.5;})||starFoe(q,STAR_SEES);
+        q.goal=starFoe(q,STAR_SEES,null,e=>{const a=Math.atan2(e.x-P.x,e.z-P.z)-aim;return 12*abs(Math.atan2(sin(a),cos(a)));}); // 12 m for each radian off its own line
         starTrail(q);list.push(q);
       }
     }
@@ -15822,7 +15838,7 @@ function flyStar(q,h){
   }
   if(!calm&&Math.random()<h*14)shed(q.x,q.y,q.z,jadeHue,.1+Math.random()*.12,.4);
   if(q.t>6||!q.hits.size&&!e&&q.t>.75||abs(q.x)>EDGE||abs(q.z)>EDGE||surface(q.x,q.z).h>q.y+.15||parried(q.x,q.y,q.z)){q.gone=true;puff(q.x,q.y,q.z,1,JADE);return;}
-  const struck=e&&far<=len+KIND[e.kind].r+.25?e:E.find(o=>o.hp>0&&!o.broken&&o.rise>=.55&&o!==q.last&&!q.hits.has(o)&&hypot(o.x-q.x,o.z-q.z)<KIND[o.kind].r+.45&&q.y<o.y+KIND[o.kind].h+.6&&q.y>o.y-.4);
+  const struck=e?far<=len+KIND[e.kind].r+.25&&e:E.find(o=>o.hp>0&&!o.broken&&o.rise>=.55&&o!==q.last&&!q.hits.has(o)&&hypot(o.x-q.x,o.z-q.z)<KIND[o.kind].r+.45&&q.y<o.y+KIND[o.kind].h+.6&&q.y>o.y-.4); // on its way to a foe it cuts nobody else
   if(!struck)return;
   q.hits.set(struck,(q.hits.get(struck)||0)+1);q.last=struck;q.hop=0;hit(struck,keen(w.damage),sin(q.aim),cos(q.aim),2);nick(struck);
   q.goal=q.left-->0?starFoe(q,STAR_HOP):null;if(!q.goal){q.gone=true;puff(q.x,q.y,q.z,2,JADE);return;}
@@ -16313,7 +16329,7 @@ const NINJAARTS=[
     facts:w=>[['Each slash',w.damage],['Cross',w.cross],['Reach',w.reach+' m'],['Combo','Left, right, cross'],['Flying cross',w.wave?w.wave.damage+' damage, '+w.wave.range+' m'+(w.wave.fan>1?', '+w.wave.fan+' at once':''):'None'],['Attacks',(1/w.rest).toFixed(1)+' per second']],
     art:n=>`<path d="M${84-n*8} 92Q132 ${70-n*3} ${216+n*8} 12Q${190+n*6} 76 ${84-n*8} 92Z" fill="currentColor" opacity=".55"/><path d="M${216+n*8} 92Q168 ${70-n*3} ${84-n*8} 12Q${110-n*6} 76 ${216+n*8} 92Z" fill="currentColor" opacity=".55"/>${katanaIcon(126,74,34,1.05)}${katanaIcon(174,74,-34,1.05)}
       ${(n>3?[-1,0,1]:n>1?[0]:[]).map(i=>`<path transform="translate(${150+i*98} ${n>3&&i?52:20}) scale(${n>3?.9:1})" d="M-17-15Q0-4 17 15Q-4 2-17-15ZM17-15Q0-4-17 15Q4 2 17-15Z" fill="#effff8" stroke="currentColor" stroke-width="2"/>`).join('')}`},
-  {name:'Shuriken Storm',limit:4,tiers:STORM,brief:'Right click to throw a fan of steel stars. Each one bounces to whichever foe is nearest.',
+  {name:'Shuriken Storm',limit:4,tiers:STORM,brief:'Right click to throw a fan of steel stars. Each one hunts a different foe, then bounces on.',
     facts:w=>[['Stars',w.stars],['Damage',w.damage+' per hit'],['Bounces',w.bounces],['Kills split a star',w.split?'Yes':'No'],['Cooldown',w.cd+' s']],
     art:n=>{const c=STORM[n].stars;return Array.from({length:c},(_,i)=>{const a=(i/(c-1)-.5)*2.3,r=i%2?92:74,x=150+sin(a)*r*1.35,y=104-cos(a)*r;return `<path d="M150 106L${x.toFixed(1)} ${y.toFixed(1)}" stroke="currentColor" stroke-width="1.4" opacity=".45" stroke-dasharray="${8+n*4} 6"/>`+starIcon(x.toFixed(1),y.toFixed(1),n>2?12:14,i*17,i%3===1?'#effff8':'currentColor');}).join('')+starIcon(150,86,17+n,20);}},
   {name:'Severing Wind',limit:4,tiers:SEVER,brief:'Press E to draw both swords to your sides, cut upward and dash through your foes, untouchable. A storm of slashes tears up the wide lane behind you.',
@@ -17885,7 +17901,8 @@ function network(c,m){
       const p=m.p,a=vital(c),plate=p.arts?.armor;
       if(p.builder&&plate&&Number.isFinite(plate.id)&&plate.id>(a.plateId||0)&&Number.isInteger(plate.rank)&&FORGEPLATE[plate.rank]&&plate.rank<=p.arts.taken?.Forgeplate){
         a.plateId=plate.id;
-        if(!a.down&&!a.armor&&S.t>=(a.nextArmor||0))
+        // The guest's own clock runs the cooldown, since Hourglass Shard shortens it there. A second check here used to break new suits at once.
+        if(!a.down)
           a.armor={id:plate.id,rank:plate.rank,hp:FORGEPLATE[plate.rank].hp*toughness(BUILDER)};
       }
       positions.set(c,{...p,id:c});
@@ -17937,7 +17954,7 @@ function network(c,m){
     const v=m.vitals[id],a=id===code?S:vital(id);
     if(!Array.isArray(v)||!Number.isFinite(v[0])||!Number.isFinite(v[2]))continue;
     if(a===S&&S.builder&&v[4]&&v[4]===S.works.armor?.id){
-      if(v[5]>0)S.works.armor.hp=min(S.works.armor.hp,v[5]);
+      if(v[5]>0){if(v[5]<S.works.armor.hp)dent();S.works.armor.hp=min(S.works.armor.hp,v[5]);}
       else{S.works.armor=null;S.works.nextArmor=v[6];mourn('plates');}
     }
     if(a===S&&v[0]<S.hp){S.hurt=1;chime('hurt');}
@@ -18321,6 +18338,7 @@ function settle(){const d=duel,n=min(d.owed,d.pool);if(n>0){d.owed-=n;d.pool-=n;
 function lose(n){
   const d=duel;if(n<=0||S.down)return;
   d.lost+=n;d.taken=(d.taken||0)+n/toughness(heroOf(S));if(S.builder)n=absorbPlate(S.works,n);
+  if(!n)return; // his armor took all of it
   S.hp=max(0,S.hp-n);S.hurt=max(S.hurt,min(1,.25+n/10));
   if(S.t>=d.ouch){d.ouch=S.t+.3;chime('hurt');}
   if(!S.hp)collapse();
