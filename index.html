@@ -3604,7 +3604,7 @@ function launch(slot,record){
   $('choices').replaceChildren();$('help').hidden=false;
   world.start(record);
 }
-let drakeModel=null; // the Jade Dragon's geometry, sculpted once and kept from world to world
+let ninjaGhost=null,drakeModel=null; // the Jade Dragon's geometry, sculpted once and kept from world to world
 function buildWorld(worldSeed,realm='highlands',rolling=true,tiered=rolling && worldSeed!==7){
 const events=new AbortController();
 // A duel's numbers and state. What they do is under Duel, near the end of the world.
@@ -15737,8 +15737,8 @@ function nick(e){
 }
 
 // A thin cut hanging in the air for a moment: d is half its length and direction, wait how long until it opens. Only for show.
-function flick(x,y,z,dx,dy,dz,wide,life,hue,wait=0){
-  const l=umbra.slits;if(l.length>=MAXSLITS)l.shift();l.push({x,y,z,dx,dy,dz,wide,life,hue,t:-wait,seed:Math.random()*40});
+function flick(x,y,z,dx,dy,dz,wide,life,hue,wait=0,bow=.12){
+  const l=umbra.slits;if(l.length>=MAXSLITS)l.shift();l.push({x,y,z,dx,dy,dz,wide,life,hue,bow,t:-wait,seed:Math.random()*40});
 }
 const fangHue=[],severHue=[];
 // Twin Fangs. Left sword, right sword, then both at once in a cross.
@@ -15865,10 +15865,11 @@ function advanceSever(dt){
   if(q){
     const w=SEVER[q.rank],s=sin(q.aim),c=cos(q.aim);
     if(!q.heard){q.heard=1;chime('sever',q.rank,puppet?heard(P):undefined);}
+    if(q.t<STANCE&&!calm)for(let i=0;i<4;i++){const a=Math.random()*2*PI,r=2+Math.random()*1.4;breathe0(P.x+sin(a)*r,P.y+.2+Math.random()*2.2,P.z+cos(a)*r,-sin(a)*r*6,0,-cos(a)*r*6,.2,.06+Math.random()*.06,1);} // the wind draws in
     for(let left=dt;left>1e-6&&S.umbra.sever;){
       const h=min(1/120,left),was=q.t;left-=h;q.t+=h;
       if(was<STANCE&&q.t>=STANCE){
-        q.hits=new Set();
+        q.hits=new Set();for(let i=0;i<(calm?3:12);i++){const a=i/12*2*PI;breathe0(P.x,P.y+.2,P.z,sin(a)*9-s*5,.6,cos(a)*9-c*5,.6,.8+Math.random()*.5,0);}
         for(const e of E){
           const x=e.x-P.x,z=e.z-P.z,d=hypot(x,z),k=KIND[e.kind];
           if(e.hp<=0||e.rise<.55||d>4.6+k.r||!levelWith(e,d,-.5,3)||d>1.4+k.r&&(x*s+z*c)/d<.3)continue;
@@ -15890,7 +15891,7 @@ function advanceSever(dt){
             q.hits.add(e);hit(e,keen(w.pass),s,c,3);nick(e);
           }
         }
-        if(!calm)for(let i=0;i<2;i++)shed(P.x-s*Math.random(),P.y+.4+Math.random()*1.6,P.z-c*Math.random(),jadeHue,.2+Math.random()*.2,.4);
+        if(!calm)breathe0(P.x-s*Math.random(),P.y+.3+Math.random()*1.6,P.z-c*Math.random(),s*6+(Math.random()-.5)*5,Math.random()*2,c*6+(Math.random()-.5)*5,.35+Math.random()*.3,.05+Math.random()*.08,1);
       }
       if(q.scar&&q.t<SEVER_END-.02)Object.assign(q.scar,{x1:P.x,y1:P.y,z1:P.z}); // teammates arrive a moment later on this screen
       if(was<STANCE+DASH&&q.t>=STANCE+DASH&&q.scar)q.scar.t=0;
@@ -15910,9 +15911,12 @@ function advanceSever(dt){
 }
 const scarY=(a,u)=>{const y=a.y0+(a.y1-a.y0)*u,h=surface(a.x0+(a.x1-a.x0)*u,a.z0+(a.z1-a.z0)*u).h;return abs(h-y)<4?h:y;};
 function slashLane(a,w){
-  const dx=a.x1-a.x0,dz=a.z1-a.z0,s=sin(a.aim),c=cos(a.aim),len=hypot(dx,dz),u=a.t<0?len+Math.random()*7:Math.random()*(len+AHEAD),v=(Math.random()*2-1)*w.wide*.9;
-  const x=a.x0+s*u+c*v,z=a.z0+c*u-s*v,turn=Math.random()*2*PI,rise=(Math.random()-.5)*1.7,l=1.8+Math.random()*(2+a.rank*.5);
-  flick(x,landNear(a,u/(len||1),x,z)+.5+Math.random()*2,z,sin(turn)*cos(rise)*l,sin(rise)*l,cos(turn)*cos(rise)*l,.07+Math.random()*.1,.26+Math.random()*.12,severHue[a.rank]||=new T.Color(w.color));
+  // Strokes come in volleys of four, side by side, and every volley crosses the one before. More of them open near where he stops, in view.
+  const len=hypot(a.x1-a.x0,a.z1-a.z0),s=sin(a.aim),c=cos(a.aim),k=(a.drawn-1)%4;
+  if(!k||!a.volley){const u=a.t<0?len+Math.random()*6:Math.random()<.45?len+AHEAD-Math.random()*9:Math.random()*(len+AHEAD);
+    a.volley={u,v:(Math.random()*2-1)*w.wide*.75,turn:(a.volley?.turn??Math.random()*3)+PI*(.32+.3*Math.random()),rise:(Math.random()-.5)*1.5,l:2.6+Math.random()*2.2+a.rank*.35,h:.7+Math.random()*1.6};}
+  const q=a.volley,x=a.x0+s*q.u+c*q.v+cos(q.turn)*(k-1.5)*.34,z=a.z0+c*q.u-s*q.v-sin(q.turn)*(k-1.5)*.34,l=q.l*(1-.13*abs(k-1.5)),d=cos(q.rise)*l,slide=(k-1.5)*.45;
+  flick(x+sin(q.turn)*slide,landNear(a,q.u/(len||1),x,z)+q.h+(k-1.5)*.3,z+cos(q.turn)*slide,sin(q.turn)*d,sin(q.rise)*l,cos(q.turn)*d,.03+.035*(k===1)+Math.random()*.02,.24+Math.random()*.1,severHue[a.rank]||=new T.Color(w.color),k*.012,.015);
 }
 const landNear=(a,u,x,z)=>{const y=scarY(a,clamp(u,0,1)),h=surface(x,z).h;return abs(h-y)<3?h:y;};
 function cutLane(a,w,damage,push,up){
@@ -15928,7 +15932,16 @@ function cutLane(a,w,damage,push,up){
 function burstScar(a){
   const w=SEVER[a.rank],dx=a.x1-a.x0,dz=a.z1-a.z0,len=hypot(dx,dz)||.01,s=dx/len,c=dz/len;
   chime('severburst',a.rank,heard({x:(a.x0+a.x1)/2,z:(a.z0+a.z1)/2}));
-  for(let i=0;i<(calm?4:24);i++){const u=Math.random(),v=(Math.random()-.5)*2*w.wide;puff(a.x0+dx*u+c*v,scarY(a,u)+.8+Math.random(),a.z0+dz*u-s*v,1,JADE);}
+  const hue=severHue[a.rank]||=new T.Color(w.color),stones=ruin.pools[2][1],near=max(0,1-hypot(cam.position.x-a.x1,cam.position.z-a.z1)/45);
+  for(let i=0;i<(calm?6:30+a.rank*10);i++){
+    const u=Math.random()*(len+AHEAD)/len,v=(Math.random()-.5)*2*w.wide,x=a.x0+dx*u+c*v,z=a.z0+dz*u-s*v,y=landNear(a,u,x,z),out=sign(v)*(3+Math.random()*8);
+    breathe0(x,y+.3,z,c*out,i%3?5+Math.random()*12:1,-s*out,.5+Math.random()*.6,i%3?.07+Math.random()*.1:.9+Math.random(),i%3?1:0);
+    if(!calm&&i%3===1){stones.push({t:0,seed:Math.random(),x,y:y+.2,z,vx:c*out,vy:5+Math.random()*9,vz:-s*out,life:.7+Math.random()*.5,size:.06+Math.random()*.15,turn:Math.random()*28-14});if(stones.length>360)stones.shift();}
+  }
+  // Two great strokes cross just past him as the lane bursts
+  const x=a.x1+s*3.2,z=a.z1+c*3.2,y=landNear(a,1,x,z)+2.1,l=w.wide*1.15;
+  for(const k of [-1,1])for(const e of [0,1])flick(x,y,z,c*l*.93*k,l*.42,-s*l*.93*k,e?.05:.15+.02*a.rank,e?.42:.34,hue,e*.03,e?.05:.03);
+  if(!calm)ruin.quake=max(ruin.quake,(.16+.05*a.rank)*near);
   cutLane(a,w,w.strike,9,5);
 }
 
@@ -16152,6 +16165,20 @@ const shurikenGeo=(()=>{
 const MAXSLITS=220;
 const sheet=(rows,cols)=>{const g=new T.BufferGeometry(),index=[];g.setAttribute('position',new T.Float32BufferAttribute(new Float32Array(rows*cols*3),3));g.setAttribute('normal',new T.Float32BufferAttribute(new Float32Array(rows*cols*3),3));g.setAttribute('info',new T.Float32BufferAttribute(new Float32Array(rows*cols*2),2));
   for(let i=0;i<rows-1;i++)for(let k=0;k<cols-1;k++){const a=i*cols+k,b=a+cols;index.push(a,b,a+1,a+1,b,b+1);}g.setIndex(index);return g;};
+// His body as it stands at this moment stays behind as a shadow of ink. The shape is baked once from the model, and a shadow only stores where each part was.
+const GHOSTS=14;
+function ninjaShade(){
+  if(ninjaGhost)return ninjaGhost;
+  const pos=[],nor=[],part=[];let k=0;
+  ninja.traverse(o=>{if(!o.isMesh)return;const g=o.geometry.index?o.geometry.toNonIndexed():o.geometry;for(const v of g.attributes.position.array)pos.push(v);for(const v of g.attributes.normal.array)nor.push(v);for(let i=0;i<g.attributes.position.count;i++)part.push(k);k++;});
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('normal',new T.Float32BufferAttribute(nor,3));g.setAttribute('part',new T.Float32BufferAttribute(part,1));g.userData.parts=k;return ninjaGhost=g;
+}
+function leaveShadow(life){
+  const m=umbra.ghosts,root=ninJoints.Ninja;if(!root)return;
+  const {poses}=m.material.uniforms,data=poses.value.image.data,row=umbra.haunt++%GHOSTS,parts=data.length/GHOSTS/16;let k=0;
+  root.updateWorldMatrix(true,true);root.traverse(o=>{if(o.isMesh&&k<parts)data.set(o.matrixWorld.elements,(row*parts+k++)*16);});
+  poses.value.needsUpdate=true;m.geometry.attributes.born.setXY(row,clock,life);m.geometry.attributes.born.needsUpdate=true;umbra.haunted=max(umbra.haunted,clock+life);
+}
 // One set for each ninja. Everything uses normal blending, so it also shows on bright sand.
 function forgeUmbra(){
   const all=[],add=(geo,mat,order,made)=>{const m=made||new T.Mesh(geo,mat);m.frustumCulled=false;m.visible=false;m.renderOrder=order;scene.add(m);all.push(m);return m;};
@@ -16172,10 +16199,10 @@ function forgeUmbra(){
       gl_FragColor=vec4(c,clamp(a,0.,1.)*mix(1.,.8,echo)*smoothstep(1.5,4.6,near));}`),4));
   // Thin cuts hanging in the air, all in one draw: where a blade went through a foe, and the storm of slashes behind his dash.
   const strip=new T.PlaneGeometry(2,2,14,1),slitGeo=new T.InstancedBufferGeometry();slitGeo.index=strip.index;slitGeo.setAttribute('position',strip.attributes.position);
-  for(const [k,n] of [['at',3],['dir',3],['info',3],['hue',3]])slitGeo.setAttribute(k,new T.InstancedBufferAttribute(new Float32Array(MAXSLITS*n),n).setUsage(T.DynamicDrawUsage));
-  const slit=add(slitGeo,paint({},`attribute vec3 at,dir,info,hue;varying vec2 v;varying vec3 h;varying float p,s,near;void main(){v=position.xy;h=hue;p=info.x;s=info.y;
+  for(const [k,n] of [['at',3],['dir',3],['info',4],['hue',3]])slitGeo.setAttribute(k,new T.InstancedBufferAttribute(new Float32Array(MAXSLITS*n),n).setUsage(T.DynamicDrawUsage));
+  const slit=add(slitGeo,paint({},`attribute vec3 at,dir,hue;attribute vec4 info;varying vec2 v;varying vec3 h;varying float p,s,near;void main(){v=position.xy;h=hue;p=info.x;s=info.y;
       vec3 side=normalize(cross(dir,at-cameraPosition)+vec3(0.,1e-4,0.));float l=length(dir);
-      vec4 q=viewMatrix*vec4(at+dir*v.x+side*((1.-v.x*v.x)*l*.12+v.y*info.z*2.2),1.);near=-q.z;gl_Position=projectionMatrix*q;}`,
+      vec4 q=viewMatrix*vec4(at+dir*v.x+side*((1.-v.x*v.x)*l*info.w+v.y*info.z*2.2),1.);near=-q.z;gl_Position=projectionMatrix*q;}`,
     `varying vec2 v;varying vec3 h;varying float p,s,near;void main(){
       float x=v.x*.5+.5,head=smoothstep(0.,.32,p),shut=smoothstep(.4,1.,p),u=x/max(.01,head),w=pow(max(0.,1.-v.x*v.x),.8)*(1.-shut)*pow(max(0.,4.*u*(1.-u)),.6);
       float d=abs(v.y)/max(.004,w),hair=n3(vec3(v.x*4.+s,v.y*16.,s));if(d>1.)discard;
@@ -16215,19 +16242,65 @@ function forgeUmbra(){
       float hot=1.-smoothstep(1.,7.,back),core=(1.-smoothstep(.05,.18,d))*(.35+.65*hot),glow=1.-smoothstep(.2,.42,d+.25*(flame-.5)),fire=smoothstep(.36+.35*d,.46+.35*d,flame)*(1.-smoothstep(.6,1.,d));
       vec3 green=vec3(.0,.9,.16),c=mix(vec3(0.,.1,.03),green,smoothstep(.42,.62,flame));c=mix(c,green,glow);c=mix(c,vec3(.85,1.,.9),core);
       gl_FragColor=vec4(c,max(core,max(glow,fire*.9))*(.72+.28*hot)*smoothstep(burn-.25,burn,flame)*(1.-fade)*smoothstep(1.5,4.5,near));}`),4);
-  // The strike he leaves behind: one flat cut and one upright, along the way he dashed.
+  // Severing Wind. The wound it leaves is a stroke of ink torn into the ground, draped once over the hill, with a crack of light down the middle that the last blow tears open.
+  const LANE=33,ACROSS=11,wounds=[0,1,2].map(()=>add(sheet(LANE,ACROSS),paint({t:-1,len:10,wide:5,seed:0,tier:1,time:0,tint:new T.Color()},
+    'attribute vec2 info;varying vec2 v;varying float near;void main(){v=info;vec4 at=viewMatrix*vec4(position,1.);near=-at.z;gl_Position=projectionMatrix*at;}',
+    `varying vec2 v;varying float near;uniform float t,len,wide,seed,tier,time;uniform vec3 tint;void main(){
+      float x=v.x*len,y=v.y*wide,d=abs(v.y),ends=smoothstep(0.,2.2,x)*smoothstep(len,len-1.6,x),after=max(0.,t-${STRIKE_AT.toFixed(2)}),blow=step(0.,t-${STRIKE_AT.toFixed(2)})*exp(-after*7.);
+      float hair=n3(vec3(x*.35+seed,y*5.5,seed))*.6+n3(vec3(x*.9,y*13.,seed+3.))*.4,rag=n3(vec3(x*1.1,seed,2.))*.6+n3(vec3(x*3.2,seed,7.))*.4;
+      float body=(1.-smoothstep(.34,.62,d+.42*(rag-.5)+.3*(hair-.5)))*smoothstep(.2,.42,hair+.5*(1.-d))*ends;       // a brush running dry
+      float fleck=step(.8-.12*(1.-d),n3(vec3(x*2.3,y*2.3,seed+9.)))*smoothstep(1.,.55,d)*ends;                    // ink thrown to the edge of the lane
+      float bend=(n3(vec3(x*.7,seed,1.))-.5)*1.3+(abs(fract(x*.55+n3(vec3(x*.6,seed,8.)))-.5)-.25)*1.1,c0=abs(y-bend*ends),slit=.035+.02*tier+blow*(.16+.05*tier);
+      float crack=1.-smoothstep(slit*.45,slit,c0),glow=exp(-c0*(4.2-2.6*blow))*ends;
+      float side=pow(1.-abs(2.*n3(vec3((x+abs(y)*.8)*.75,y*.55,seed+4.))-1.),16.)*smoothstep(wide*(.45+.4*blow),0.,abs(y));      // cracks running off it
+      float beat=.6+.4*sin(time*38.+x*1.7);vec3 c=mix(vec3(.003,.007,.008),tint*.8,clamp(glow*(.4+.7*blow)*beat+side,0.,1.));c=mix(c,vec3(.94,1.,.97),clamp(crack*ends+side*blow*.6,0.,1.));
+      float a=max(max(body*.86,fleck*.8),max(crack*ends,max(glow*(.35+.4*blow),side*ends*.9)));
+      gl_FragColor=vec4(c,a*(1.-smoothstep(.12,.5,after+.12*rag))*smoothstep(1.,3.,near));}`,{polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}),2.4));
+  // Over it hangs the cut itself, thin as a hair until the last blow lands. Then the wind it held back stands up along the whole lane, from his first step to his last.
   const cutPos=[],cutIndex=[];
-  for(const kind of [0,1])for(let i=0;i<24;i++)for(let j=0;j<5;j++){const n=kind*120+i*5+j;cutPos.push(i/23,j/2-1,kind);if(i<23&&j<4)cutIndex.push(n,n+5,n+1,n+1,n+5,n+6);}
+  for(const kind of [0,1,2])for(let i=0;i<32;i++)for(let j=0;j<5;j++){const n=kind*160+i*5+j;cutPos.push(i/31,j/4,kind);if(i<31&&j<4)cutIndex.push(n,n+5,n+1,n+1,n+5,n+6);}
   const cutGeo=new T.BufferGeometry();cutGeo.setAttribute('position',new T.Float32BufferAttribute(cutPos,3));cutGeo.setIndex(cutIndex);
-  const cuts=[0,1,2].map(()=>add(cutGeo,paint({a:V3(),b:V3(),ys:new Float32Array(24),wide:2,open:0,fade:0,time:0,len:10,tint:new T.Color()},
-    `uniform vec3 a,b;uniform float ys[24],wide,open;varying vec3 v;varying float near;void main(){v=position;float u=position.x;vec2 d=b.xz-a.xz;d/=max(.001,length(d));vec2 s=vec2(d.y,-d.x);
-      float w=position.y*wide*pow(max(0.,sin(3.1416*clamp(u,.02,.98))),.45)*mix(.4,1.,open),t=position.z<.5?.2:1.2;
-      vec4 at=viewMatrix*vec4(mix(a.x,b.x,u)+s.x*w*cos(t),ys[int(u*23.+.5)]+1.25+w*sin(t)*.8,mix(a.z,b.z,u)+s.y*w*cos(t),1.);near=-at.z;gl_Position=projectionMatrix*at;}`,
-    `varying vec3 v;varying float near;uniform float open,fade,time,len;uniform vec3 tint;void main(){
-      float y=abs(v.y),hair=n3(vec3(v.x*len*.9,v.y*24.,v.z*7.)),slit=1.-smoothstep(.03+.1*open,.12+.16*open,y);
-      float rays=smoothstep(.5,.78,n3(vec3(v.x*len*1.6+v.y*(v.z<.5?3.:-3.),1.,v.z*3.)))*(1.-y)*open,body=(1.-smoothstep(.25,1.,y+.5*(hair-.4)));
-      vec3 c=mix(vec3(.004,.02,.016),tint,clamp(slit+rays+.25+open*.4,0.,1.));c=mix(c,vec3(.95,1.,.98),clamp(slit*1.2-y*2.+rays*.4,0.,1.));
-      gl_FragColor=vec4(c,clamp(slit+body*(.4+.25*open)+rays*.8,0.,1.)*smoothstep(0.,.04,v.x)*(1.-smoothstep(.96,1.,v.x))*(1.-fade)*smoothstep(1.2,4.,near));}`),4));
+  const cuts=[0,1,2].map(()=>add(cutGeo,paint({a:V3(),b:V3(),ys:new Float32Array(32),wide:2,t:-1,time:0,len:10,tier:1,tint:new T.Color()},
+    `uniform vec3 a,b;uniform float ys[32],wide,t,tier;varying vec3 v;varying float near,go;void main(){v=position;float u=position.x;vec2 d=b.xz-a.xz;d/=max(.001,length(d));vec2 s=vec2(d.y,-d.x);
+      go=(t-${STRIKE_AT.toFixed(2)}-u*.07)/.36;float open=go<=0.?0.:1.-exp(-go*9.),side=0.,up=1.2;
+      if(position.z<.5){float w=(position.y*2.-1.)*(.045+(go>0.?exp(-go*7.)*wide*.75:0.))*pow(max(0.,sin(3.1416*clamp(u,.01,.99))),.5);side=w;}
+      else{float k=position.z<1.5?1.:-1.;up=-.1+position.y*(2.2+.55*tier)*open;side=k*(.25+position.y*position.y*wide*.42+go*.7);}
+      vec4 at=viewMatrix*vec4(mix(a.x,b.x,u)+s.x*side,ys[int(u*31.+.5)]+up,mix(a.z,b.z,u)+s.y*side,1.);near=-at.z;gl_Position=projectionMatrix*at;}`,
+    `varying vec3 v;varying float near,go;uniform float time,len,tier;uniform vec3 tint;void main(){
+      float x=v.x*len;vec3 c;float a;
+      if(v.z<.5){float y=abs(v.y*2.-1.),after=max(0.,go);a=(1.-smoothstep(.5,1.,y))*(go<=0.?.9:exp(-after*5.));c=mix(vec3(.95,1.,.98),tint,smoothstep(.2,.9,y));}
+      else{ // two torn curtains of wind blades leaning out from the cut
+        if(go<=0.||go>=1.)discard;float up=v.y,lean=x-up*up*3.4-go*2.,f=n3(vec3(lean*.75,up*1.1-time*3.,v.z*7.))*.6+n3(vec3(lean*1.9,up*2.4-time*6.,v.z*3.))*.28+n3(vec3(lean*5.,up*3.-time*9.,v.z))*.12;
+        float cut=f*1.3-up*.75-go*.8+.08;a=smoothstep(.02,.09,cut)*.9;if(a<.01)discard;
+        float vein=smoothstep(.4,.62,n3(vec3(lean*3.4,up*1.5-time*4.,v.z*5.)));c=mix(vec3(.0,.012,.012),tint*.85,smoothstep(.04,.16,cut)*(.25+.75*vein));c=mix(c,vec3(.93,1.,.96),(1.-smoothstep(.03,.1,cut))*.8+smoothstep(.4,.6,cut)*vein);}
+      gl_FragColor=vec4(c,a*smoothstep(0.,.03,v.x)*(1.-smoothstep(.97,1.,v.x))*smoothstep(2.5,6.5,near));}`),4));
+  // Rings of broken air along his way, and the cone of wind around him while he flies
+  const ringPos=[],ringIndex=[];for(let l=0;l<5;l++)for(let i=0;i<=56;i++)for(let j=0;j<3;j++){const n=ringPos.length/3;ringPos.push(i/56,j/2,l);if(i<56&&j<2)ringIndex.push(n,n+3,n+1,n+1,n+3,n+4);}
+  const ringGeo=new T.BufferGeometry();ringGeo.setAttribute('position',new T.Float32BufferAttribute(ringPos,3));ringGeo.setIndex(ringIndex);
+  const booms=add(ringGeo,paint({way:V3(0,0,1),at:Array.from({length:5},()=>new T.Vector4(0,0,0,-1)),now:0,tint:new T.Color()},
+    `uniform float now;uniform vec3 way;uniform vec4 at[5];varying vec3 v;varying float age,near;void main(){v=position;vec4 o=at[int(position.z+.5)];age=now-o.w;if(o.w<0.||age<0.||age>.42){gl_Position=vec4(0.,0.,9.,1.);return;}
+      vec3 s=normalize(vec3(way.z,0.,-way.x));float a=position.x*6.28318,r=.7+2.6*(1.-exp(-age*8.))+position.y*(.5-.6*age);
+      vec4 q=viewMatrix*vec4(o.xyz+(s*sin(a)+vec3(0.,1.,0.)*cos(a))*r-way*position.y*.7,1.);near=-q.z;gl_Position=projectionMatrix*q;}`,
+    `varying vec3 v;varying float age,near;uniform vec3 tint;void main(){
+      vec2 c=vec2(sin(v.x*6.28318),cos(v.x*6.28318));float u=age/.42,f=n3(vec3(c*3.,v.z*4.+age*6.))*.6+n3(vec3(c*9.,v.z*7.+age*11.))*.4,cut=f*1.25-v.y*.65-u*.75;
+      float a=smoothstep(.02,.12,cut);gl_FragColor=vec4(mix(mix(vec3(0.,.04,.035),tint,smoothstep(.03,.2,cut)),vec3(.94,1.,.97),smoothstep(.3,.55,cut)*(1.-u)),a*.85*smoothstep(2.,6.,near));}`),4);
+  const gust=add(new T.CylinderGeometry(1,1,1,40,10,true).rotateX(PI/2).translate(0,0,-.5),paint({fade:0,time:0,tint:new T.Color()},
+    `varying vec2 v;varying float near;void main(){float t=-position.z;v=vec2(uv.x,t);float r=.12+1.25*sqrt(t);vec4 q=modelViewMatrix*vec4(position.xy*r,1.9-t*6.5,1.);near=-q.z;gl_Position=projectionMatrix*q;}`,
+    `varying vec2 v;varying float near;uniform float time,fade;uniform vec3 tint;void main(){
+      vec2 c=vec2(sin(v.x*6.28318),cos(v.x*6.28318));float f=n3(vec3(c*7.,v.y*1.6-time*14.)),g=n3(vec3(c*15.,v.y*2.4-time*20.)),a=max(smoothstep(.62,.74,f),smoothstep(.68,.78,g)*.8)*(1.-v.y)+(1.-smoothstep(0.,.14,v.y))*.8;
+      gl_FragColor=vec4(mix(tint,vec3(.95,1.,.98),smoothstep(.7,.85,f)+(1.-smoothstep(0.,.1,v.y))),a*fade*.85*smoothstep(1.5,5.,near));}`),4);
+  // The shadows he leaves behind: his own body as it stood, all in one draw. Every part's place is a row of a small texture.
+  const shade=ninjaShade(),parts=shade.userData.parts,poses=new T.DataTexture(new Float32Array(parts*16*GHOSTS),parts*4,GHOSTS,T.RGBAFormat,T.FloatType),ghostGeo=new T.InstancedBufferGeometry();
+  for(const k of ['position','normal','part'])ghostGeo.setAttribute(k,shade.attributes[k]);ghostGeo.setAttribute('born',new T.InstancedBufferAttribute(new Float32Array(GHOSTS*2).fill(-99),2).setUsage(T.DynamicDrawUsage));ghostGeo.instanceCount=GHOSTS;
+  const ghosts=add(ghostGeo,paint({poses,now:0,way:V3(0,0,1),tint:new T.Color()},
+    `attribute float part;attribute vec2 born;uniform highp sampler2D poses;uniform float now;uniform vec3 way;varying vec3 n,w;varying float u;${GORE_NOISE}void main(){u=(now-born.x)/born.y;if(u<0.||u>=1.){gl_Position=vec4(0.,0.,9.,1.);return;}
+      int x=int(part+.5)*4;mat4 m=mat4(texelFetch(poses,ivec2(x,gl_InstanceID),0),texelFetch(poses,ivec2(x+1,gl_InstanceID),0),texelFetch(poses,ivec2(x+2,gl_InstanceID),0),texelFetch(poses,ivec2(x+3,gl_InstanceID),0));
+      vec3 p=(m*vec4(position,1.)).xyz;n=normalize(mat3(m)*normal);float tear=n3(p*2.2+vec3(0.,0.,float(gl_InstanceID)));p+=way*(tear-.25)*u*u*3.2+vec3(0.,u*u*tear*1.3,0.);w=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+    `varying vec3 n,w;varying float u;uniform float now;uniform vec3 tint;void main(){
+      vec3 e=normalize(cameraPosition-w);float f=n3(w*3.2-vec3(0.,now*2.5,0.))*.6+n3(w*8.)*.4,gone=u*1.15-.12;if(f<gone)discard;
+      float rim=pow(1.-abs(dot(normalize(n),e)),3.),edge=1.-smoothstep(0.,.09,f-gone);
+      vec3 c=mix(vec3(.002,.008,.010),tint*.9,clamp(rim*.75+exp(-u*22.)*.3+smoothstep(.66,.84,f)*.25,0.,1.));c=mix(c,vec3(.93,1.,.96),max(edge*step(.12,u),pow(rim,4.)*.7));
+      float a=(.96-.25*u)*smoothstep(3.6,6.5,distance(cameraPosition,w));if(a<.02)discard;gl_FragColor=vec4(c,a);}`,{depthWrite:true,forceSinglePass:true}),3.5);
   // Black smoke: puffs in one draw, thin in the middle and beside the lens so the fight stays readable.
   const puffs=new T.InstancedBufferGeometry(),seeds=new Float32Array(150*3).map(()=>Math.random());puffs.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));puffs.setIndex([0,1,2,0,2,3]);puffs.setAttribute('seed',new T.InstancedBufferAttribute(seeds,3));
   const cloud=add(puffs,paint({time:0,at:V3(),radius:5,grow:0,fade:1,fire:0,tint:new T.Color()},
@@ -16362,10 +16435,10 @@ function forgeUmbra(){
       float ball=1.-smoothstep(orb-.02,orb,r),flame=smoothstep(.02,.16,f*1.2-.25-(r-orb)*1.5)*step(orb-.02,r),ray=pow(max(0.,sin(a*7.+time)*sin(a*4.-time*1.4)),5.)*(1.-smoothstep(.3,1.,r));
       float swirl=.5+.5*sin(a*2.+r*26.-time*6.);vec3 k=mix(mix(tint*.4,tint,smoothstep(.02,.4,f)),mix(tint*.9,vec3(1.),.45+.5*swirl*(1.-r/orb*.4)),ball);
       gl_FragColor=vec4(mix(k,vec3(.95,1.,.97),ray*.7),max(ball,max(flame*.9,ray*.75))*(1.-smoothstep(.9,1.,r)));}`),4.5);
-  return {all,arcs,slit,waves,steel,tails,cuts,cloud,floor,spines,mist,misted:0,omens,pearl,marks:[],stars:[],scars:[],slits:[],trails:[],recent:new WeakMap()};
+  return {all,arcs,slit,waves,steel,tails,cuts,wounds,booms,gust,ghosts,haunt:0,haunted:0,trod:null,steps:0,rung:0,cloud,floor,spines,mist,misted:0,omens,pearl,marks:[],stars:[],scars:[],slits:[],trails:[],recent:new WeakMap()};
 }
 let umbra=forgeUmbra();
-function clearUmbra(){for(const m of umbra.all)m.visible=false;for(const w of umbra.waves)w.on=false;umbra.stars=[];umbra.scars=[];umbra.slits=[];umbra.trails=[];umbra.marks=[];umbra.misted=0;umbra.mist.geometry.attributes.born.array.fill(-99);umbra.mistNew=true;for(const s of umbra.spines){s.id=0;s.pts=[];}delete umbra.floor.userData.id;}
+function clearUmbra(){for(const m of umbra.all)m.visible=false;for(const w of umbra.waves)w.on=false;umbra.stars=[];umbra.scars=[];umbra.slits=[];umbra.trails=[];umbra.marks=[];umbra.haunted=0;umbra.trod=null;for(const q of umbra.booms.material.uniforms.at.value)q.w=-1;umbra.misted=0;umbra.mist.geometry.attributes.born.array.fill(-99);umbra.mistNew=true;for(const s of umbra.spines){s.id=0;s.pts=[];}delete umbra.floor.userData.id;}
 const umbraTint=new T.Color(),sideV=V3(),topV=V3(),tanV=V3(),spinA=V3(),spinB=V3();
 function drawUmbra(dt){
   const f=umbra,s=S.umbra,live=!!S.ninja&&!S.over&&!S.down,a=live&&S.cut;
@@ -16387,7 +16460,7 @@ function drawUmbra(dt){
     u.side.value=side;u.front.value=fangProgress(t);u.fade.value=clamp((t-.14)/(layer?.13:.19),0,1);u.reach.value=w.reach*(1+.07*layer);u.tilt.value=a.step===2?1.9:1.6;u.lift.value=1.5;u.tier.value=rank;u.seed.value=(S.lastCut*7+i*3)%50;u.tint.value.set(w.color);
   });
   const cuts=live?f.slits:[],at=f.slit.geometry.attributes;let shown=0;
-  for(const q of cuts)if(q.t>=0){at.at.setXYZ(shown,q.x,q.y,q.z);at.dir.setXYZ(shown,q.dx,q.dy,q.dz);at.info.setXYZ(shown,q.t/q.life,q.seed,q.wide);at.hue.setXYZ(shown++,q.hue.r,q.hue.g,q.hue.b);}
+  for(const q of cuts)if(q.t>=0){at.at.setXYZ(shown,q.x,q.y,q.z);at.dir.setXYZ(shown,q.dx,q.dy,q.dz);at.info.setXYZW(shown,q.t/q.life,q.seed,q.wide,q.bow);at.hue.setXYZ(shown++,q.hue.r,q.hue.g,q.hue.b);}
   f.slit.visible=shown>0;f.slit.geometry.instanceCount=shown;if(shown)for(const k of ['at','dir','info','hue'])at[k].needsUpdate=true;
   for(const w of f.waves){
     w.mesh.visible=w.on&&live;if(!w.mesh.visible)continue;
@@ -16416,13 +16489,31 @@ function drawUmbra(dt){
     f.tails.geometry.setDrawRange(0,bits*6);f.tails.material.uniforms.wide.value=.24+.03*trails[0].rank;
     for(const k of ['position','way','info']){ga[k].clearUpdateRanges();ga[k].addUpdateRange(0,bits*4*ga[k].itemSize);ga[k].needsUpdate=true;}
   }
-  // The strike along his path
+  // Severing Wind: the wound, the cut above it, the broken air and the shadows he leaves
+  const flown=live&&s.sever,beatTime=calm?clock*.35:clock%4000;
   f.cuts.forEach((m,i)=>{
-    const c=f.scars[i];m.visible=!!c&&!!S.ninja&&hypot(c.x1-c.x0,c.z1-c.z0)>.5;if(!m.visible)return;
-    const w=SEVER[c.rank],u=m.material.uniforms,t=c.t-STRIKE_AT;
-    u.a.value.set(c.x0,0,c.z0);u.b.value.set(c.x1,0,c.z1);for(let k=0;k<24;k++)u.ys.value[k]=scarY(c,k/23);
-    u.len.value=hypot(c.x1-c.x0,c.z1-c.z0);u.wide.value=w.wide;u.open.value=smooth(t/.09);u.fade.value=t<0?.12+.1*sin(clock*40)*(calm?0:1):smooth((t-.08)/.4);u.tint.value.set(w.color);
+    const c=f.scars[i],g=f.wounds[i],len=c?hypot(c.x1-c.x0,c.z1-c.z0):0;m.visible=g.visible=!!c&&!!S.ninja&&len>.5;if(!m.visible)return;
+    const w=SEVER[c.rank],a=sin(c.aim),b=cos(c.aim);
+    for(const o of [m,g]){const u=o.material.uniforms;u.t.value=c.t;u.len.value=o===g?len+AHEAD:len;u.wide.value=w.wide;u.time.value=beatTime;u.tier.value=c.rank;u.tint.value.set(w.color);}
+    const u=m.material.uniforms;u.a.value.set(c.x0,0,c.z0);u.b.value.set(c.x1,0,c.z1);for(let k=0;k<32;k++)u.ys.value[k]=scarY(c,k/31);
+    g.material.uniforms.seed.value=(abs(c.x0*3.1+c.z0*1.7)+i)%40;
+    if(g.userData.scar!==c||g.userData.len!==len){ // follows him while he flies, then lies still
+      g.userData.scar=c;g.userData.len=len;const at=g.geometry.attributes.position,info=g.geometry.attributes.info;
+      for(let r=0;r<33;r++)for(let k=0;k<11;k++){const on=r/32*(len+AHEAD),off=(k/5-1)*w.wide,x=c.x0+a*on+b*off,z=c.z0+b*on-a*off;at.setXYZ(r*11+k,x,landNear(c,on/len,x,z)+.07,z);info.setXY(r*11+k,r/32,k/5-1);}
+      at.needsUpdate=info.needsUpdate=true;
+    }
   });
+  const fly=flown&&flown.t>STANCE&&flown.t<SEVER_END,o=flown?.scar,go=f.gust.material.uniforms;
+  f.gust.visible=!!fly;if(fly){f.gust.position.set(hero.position.x,hero.position.y+1.15,hero.position.z);f.gust.rotation.set(0,flown.aim,0);go.time.value=beatTime;go.tint.value.set(SEVER[flown.rank].color);go.fade.value=smooth((flown.t-STANCE)/.05)*(1-smooth((flown.t-STANCE-DASH)/.14))*(calm?.5:1);}
+  if(o&&playing){
+    const w=SEVER[flown.rank],a=sin(flown.aim),b=cos(flown.aim),far=hypot(P.x-o.x0,P.z-o.z0),many=3+flown.rank;
+    if(f.trod!==o){f.trod=o;f.steps=f.rung=0;f.ghosts.material.uniforms.way.value.set(a,0,b);f.ghosts.material.uniforms.tint.value.set(w.color);f.booms.material.uniforms.way.value.set(a,0,b);f.booms.material.uniforms.tint.value.set(w.color);}
+    if(f.steps<many&&far>=w.dash*f.steps/many-.01&&flown.t<STANCE+DASH+.05){f.steps++;leaveShadow(.5+.1*flown.rank);
+      for(const v of [-1,1])flick(P.x+b*v*.95-a,P.y+.9+.5*Math.random(),P.z-a*v*.95-b,a*2.6,.05,b*2.6,.045,.3,severHue[flown.rank]||=new T.Color(w.color),0,.01);}
+    if(!calm&&f.rung<5&&far>=w.dash*(f.rung+.4)/5.4){f.booms.material.uniforms.at.value[f.rung++].set(P.x,P.y+1.1,P.z,clock);}
+  }
+  f.booms.visible=!!S.ninja&&f.booms.material.uniforms.at.value.some(q=>q.w>=0&&clock-q.w<.42);f.booms.material.uniforms.now.value=clock;
+  f.ghosts.visible=!!S.ninja&&clock<f.haunted;f.ghosts.material.uniforms.now.value=clock;
   // Smoke
   const q=live&&s.smoke;f.cloud.visible=f.floor.visible=!!q;
   if(q){
